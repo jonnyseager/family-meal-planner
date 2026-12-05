@@ -140,6 +140,22 @@ label>input,label>select{display:block;width:100%;margin-top:4px;color:var(--ink
 .list .lo{color:var(--mute)}
 .list .done .nm,.list .done .pr{text-decoration:line-through;color:var(--mute)}
 .list.plain label{grid-template-columns:minmax(0,1fr) auto}
+.list.pics label{grid-template-columns:28px 44px minmax(0,1fr) auto}
+.list.pics .nm,.list.pics .q{grid-column:3}.list.pics .pr{grid-column:4}
+.thumb{width:44px;height:44px;border-radius:8px;object-fit:contain;background:#fff;grid-row:span 2;border:1px solid var(--line)}
+span.thumb{display:block;background:var(--soft)}
+.px{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:center;margin:-6px 0 8px 40px;font-size:14px}
+.list.pics .px{margin-left:96px}
+.px button{min-height:32px;padding:0;font-size:14px}
+.tip{color:var(--carrot-ink)}
+.save{background:var(--soft);border-radius:12px;padding:12px 16px;margin:0 0 18px;font-size:15px}
+.plist{list-style:none;margin:0;padding:0}
+.plist li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:2px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.plist .thumb{width:52px;height:52px}
+.plist .m{color:var(--mute);font-size:14px}
+.plist b{font-variant-numeric:tabular-nums}
+.pp{display:grid;grid-template-columns:44px minmax(0,1fr);gap:2px 10px;align-items:center;min-width:220px}
+.pp .m{color:var(--mute);font-size:14px}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 48px}
 .waste{background:var(--soft);border-radius:12px;padding:14px 16px;font-size:15px}
 .waste b{font-variant-numeric:tabular-nums}
@@ -240,7 +256,7 @@ th{font-weight:600;color:var(--mute)}
 .foot{color:var(--mute);font-size:14px}
 .foot .wrap{border-top:1px solid var(--line);padding-top:18px;padding-bottom:28px}
 .foot summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--ink);font-weight:600}
-@media(max-width:600px){.price thead{display:none}.price tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}.price td{border:0;padding:0}.price td:first-child{grid-column:1/-1}.msg{max-width:94%}.sum .fig{font-size:30px}}
+@media(max-width:600px){.price thead{display:none}.price tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}.price td{border:0;padding:0}.price td:first-child,.price td[colspan]{grid-column:1/-1}.msg{max-width:94%}.sum .fig{font-size:30px}}
 @media(prefers-reduced-motion:reduce){.meter i{transition:none}.sheet{animation:none}}
 </style>
 </head>
@@ -268,7 +284,7 @@ th{font-weight:600;color:var(--mute)}
     <textarea id="restoreTxt"></textarea>
     <p><button id="restore" class="small">Restore</button> <button id="resetAll" class="small">Delete everything and start again</button> <span id="restoreMsg"></span></p>
   </details>
-  <p>Test version. Prices are rough estimates. Always check allergy information on packaging yourself.</p>
+  <p>Test version. Prices are checked now and then, so they may be out of date. Always check allergy information on packaging yourself.</p>
 </div></footer>
 <div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mtitle"><button class="x" id="mclose" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13"/></svg></button><div id="mbody"></div></div></div>
 <script>
@@ -382,11 +398,43 @@ if(!state.splits)state.splits={};
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){canSave=false}
   if(!canSave)$('#savenote').textContent='This browser is not saving your changes, so they will be lost when you close the page. Use "Copy my data" below to keep them.'}
 
-let RM,IM,MM,TG;
+/* ---------- real products from the supermarkets ---------- */
+const CAT_URL='https://bzgjdldjfyrcyeudonvs.supabase.co',CAT_KEY='sb_publishable_qkDSfbinidsPxFCZQ4KM_g_Y07BdsWG',CATK='fmp-catalog-v1';
+const IMG=CAT_URL+'/storage/v1/object/public/products/';
+const RET={Tesco:'tesco',"Sainsbury's":'sainsburys',Asda:'asda',Aldi:'aldi',Morrisons:'morrisons'};
+const RNAME={tesco:'Tesco',sainsburys:"Sainsbury's",asda:'Asda',aldi:'Aldi',morrisons:'Morrisons'};
+const poss=n=>n.endsWith("'s")?n:n+"'s";
+const LOYAL={tesco:'with Clubcard',sainsburys:'with Nectar'};
+let CAT=null;
+function loadCat(c){
+  if(!c||!Array.isArray(c.items)||!c.rules)return false;const by=new Map(),all=new Map();
+  for(const[ing,r,rid,name,qty,price,lp,promo,img,url]of c.items){const ru=c.rules[ing];if(!ru||!(+qty>0)||!(+price>0))continue;
+    const p={k:r+'|'+rid,ing,r,name,qty:+qty,price:+price,lp:lp>0&&+lp<+price?+lp:null,promo,img,url,pk:+qty*+ru[1],pu:ru[0]};
+    if(!by.has(ing))by.set(ing,[]);by.get(ing).push(p);all.set(ing+'@'+p.k,p)}
+  CAT={updated:c.updated,by,all};return true}
+try{loadCat(JSON.parse(localStorage.getItem(CATK)))}catch(e){}
+const myRet=()=>RET[state.shop]||null;
+const perU=p=>p.price/p.pk;
+function pickAt(g,r){const ps=(CAT?.by.get(g.id)||[]).filter(p=>p.r===r);if(!ps.length)return null;
+  const fit=ps.filter(p=>p.pk>=g.pack*.4&&p.pk<=g.pack*2.5);return(fit.length?fit:ps).reduce((a,b)=>perU(b)<perU(a)?b:a)}
+function prodFor(g){const k=(state.pick||{})[g.id];if(k&&CAT?.all.has(g.id+'@'+k))return CAT.all.get(g.id+'@'+k);const r=myRet();return r?pickAt(g,r):null}
+const eff=g=>{const p=prodFor(g);return p?{pack:p.pk,price:p.price,p}:{pack:g.pack,price:g.price,p:null}};
+const perTxt=p=>p.pu==='g'?gbp(p.price/p.qty*1000)+'/kg':p.pu==='ml'?gbp(p.price/p.qty*1000)+'/litre':gbp(p.price/p.qty)+' each';
+const thumb=(p,w=44)=>p&&p.img?`<img class="thumb" src="${esc(IMG+p.img)}" alt="" width="${w}" height="${w}" loading="lazy">`:'<span class="thumb" aria-hidden="true"></span>';
+// cheapest other shop for this many of this ingredient
+function cheaper(g,q,cost){let best=null;for(const r in RNAME){if(r===myRet())continue;const a=pickAt(g,r);if(!a)continue;const c=Math.max(1,Math.ceil(q/a.pk-1e-6))*a.price;if(c<cost-.1&&(!best||c<best.cost))best={r,cost:c,save:cost-c}}return best}
+function fetchCat(){
+  if(framed||!window.fetch)return;
+  fetch(CAT_URL+'/rest/v1/rpc/catalog',{method:'POST',headers:{apikey:CAT_KEY,'content-type':'application/json'},body:'{}'})
+    .then(r=>r.ok?r.json():null).then(c=>{if(c&&loadCat(c)){try{localStorage.setItem(CATK,JSON.stringify(c))}catch(e){}if(route()!=='setup'&&$('#modal').hidden)render()}}).catch(()=>{});
+}
+
+let RM,IM,MM,TG,EF;
 function index(){
   RM=new Map(BUILTIN.concat(state.mine).map(r=>[r.id,r]));
   IM=new Map(state.ings.map(i=>[i.id,i]));
   MM=new Map(state.members.map(m=>[m.id,m]));
+  EF=new Map(state.ings.map(g=>[g.id,eff(g)]));
   TG=new Map();RM.forEach((r,id)=>{const t=new Set(r.xtags||[]);r.items.forEach(([i])=>(IM.get(i)?.tags||[]).forEach(x=>t.add(x)));TG.set(id,t)});
 }
 const mult=m=>(AGES.find(a=>a[0]===m.age)||AGES[4])[2];
@@ -424,11 +472,11 @@ function shop(sl){
   for(const s of sl){const r=RM.get(s.r);if(!r)continue;for(const[i,q]of r.items)need[i]=(need[i]||0)+q*s.p}
   const lines=[];let total=0,waste=0,kept=0;
   for(const id in need){
-    const g=IM.get(id);if(!g)continue;const q=need[id];
-    if(g.staple){lines.push({g,q,staple:true,cost:0});continue}
-    const packs=Math.max(1,Math.ceil(q/g.pack-1e-6)),cost=packs*g.price,left=packs*g.pack-q,lv=left/g.pack*g.price;
+    const g=IM.get(id);if(!g)continue;const q=need[id],e=EF.get(id);
+    if(g.staple){lines.push({g,e,q,staple:true,cost:0});continue}
+    const packs=Math.max(1,Math.ceil(q/e.pack-1e-6)),cost=packs*e.price,left=packs*e.pack-q,lv=left/e.pack*e.price;
     if(g.fresh)waste+=lv;else kept+=lv;
-    total+=cost;lines.push({g,q,packs,cost,left});
+    total+=cost;lines.push({g,e,q,packs,cost,left});
   }
   return{lines,total,waste,kept};
 }
@@ -472,7 +520,7 @@ function fmtQ(q,u){
   return String(+q.toFixed(1));
 }
 const names=ids=>ids.map(id=>MM.get(id)?.name||'?').join(', ');
-const unitCost=r=>r.items.reduce((a,[i,q])=>{const g=IM.get(i);return a+(g&&!g.staple?q/g.pack*g.price:0)},0);
+const unitCost=r=>r.items.reduce((a,[i,q])=>{const g=IM.get(i),e=EF.get(i);return a+(g&&!g.staple?q/e.pack*e.price:0)},0);
 
 function money(){const sl=state.plan?.slots||[];const{lines,total}=shop(sl);const have=lines.reduce((a,l)=>a+(state.got[l.g.id]?l.cost:0),0);return{spend:total-have,have,b:state.budget}}
 const sumStrip=lbl=>`<div class="sum"><div class="fig" id="spend">£0.00</div><div class="of"><label for="bud" style="display:inline;color:inherit">Budget £</label><input id="bud" type="number" inputmode="decimal" min="10" step="1" value="${state.budget}"></div><div class="meter" id="meter"><i id="fill"></i></div><p class="verdict" id="verdict"></p></div>`;
@@ -578,26 +626,40 @@ function slotModal(id,forId){
 }
 
 /* ---------- shopping ---------- */
-function leftWords(l){const g=l.g,f=l.left/g.pack;if(f<.15)return'';
-  if(!g.unit&&l.left>=1){const n=Math.round(l.left);return n+' left over'}
+function leftWords(l){const g=l.g,f=l.left/l.e.pack;if(f<.15)return'';
+  if(!g.unit&&!l.e.p&&l.left>=1){const n=Math.round(l.left);return n+' left over'}
   return f<.4?'A little left over':f<.65?'About half left over':'Most of a pack left over'}
 function vShop(){
   if(!state.plan)return'<p class="empty-state">Plan your week first.</p>';
   const{lines,waste,kept}=shop(state.plan.slots);
-  const buy=lines.filter(l=>!l.staple),st=lines.filter(l=>l.staple);
+  const buy=lines.filter(l=>!l.staple),st=lines.filter(l=>l.staple),pics=buy.some(l=>l.e.p);
   const sec=AISLES.map((a,ai)=>{const ls=buy.filter(l=>l.g.aisle===ai).sort((x,y)=>x.g.name.localeCompare(y.g.name));if(!ls.length)return'';
-    return`<section class="aisle"><h3>${a}</h3><ul class="list">${ls.map(l=>{const g=l.g,got=!!state.got[g.id],lw=leftWords(l);
-      return`<li class="${got?'done':''}"><label><input type="checkbox" data-got="${esc(g.id)}" ${got?'checked':''}><span class="nm">${esc(g.name)}</span><span class="q">${[g.pack===1&&!g.unit?(l.packs>1?l.packs+' needed':''):(l.packs>1?l.packs+' × ':'')+packTxt(g),lw].filter(Boolean).join(' · ')}</span><span class="pr">${gbp(l.cost)}</span></label></li>`}).join('')}</ul></section>`}).join('');
+    return`<section class="aisle"><h3>${a}</h3><ul class="list${pics?' pics':''}">${ls.map(l=>{const g=l.g,p=l.e.p,got=!!state.got[g.id],lw=leftWords(l);
+      const q=p?[(l.packs>1?l.packs+' × ':'')+esc(p.name)+(myRet()&&p.r===myRet()?'':', '+RNAME[p.r]),p.lp?gbp(l.packs*p.lp)+' '+(LOYAL[p.r]||'member price'):'',lw]:[g.pack===1&&!g.unit?(l.packs>1?l.packs+' needed':''):(l.packs>1?l.packs+' × ':'')+packTxt(g),lw];
+      const c=p&&myRet()?cheaper(g,l.q,l.cost):null,has=CAT?.by.has(g.id);
+      return`<li class="${got?'done':''}"><label><input type="checkbox" data-got="${esc(g.id)}" ${got?'checked':''}>${pics?thumb(p):''}<span class="nm">${esc(g.name)}</span><span class="q">${q.filter(Boolean).join(' · ')}</span><span class="pr">${gbp(l.cost)}</span></label>${has?`<div class="px"><button class="txt" data-swap="${esc(g.id)}">Change</button>${c?`<span class="tip">${poss(RNAME[c.r])} is ${gbp(c.save)} cheaper</span>`:''}</div>`:''}</li>`}).join('')}</ul></section>`}).join('');
+  let sv='';const mr=myRet();
+  if(mr&&CAT){let best=null;for(const r in RNAME){if(r===mr)continue;let t=0,miss=0;for(const l of buy){const a=pickAt(l.g,r);if(a)t+=Math.max(1,Math.ceil(l.q/a.pk-1e-6))*a.price;else{t+=l.cost;if(l.e.p)miss++}}const s=buy.reduce((x,l)=>x+l.cost,0)-t;if(s>=1&&(!best||s>best.s))best={r,s,miss}}
+    if(best)sv=`<p class="save">This list would be about <b>${gbp(best.s)}</b> cheaper at ${RNAME[best.r]}.${best.miss?` ${best.miss} item${best.miss>1?'s':''} we couldn't find at ${RNAME[best.r]} ${best.miss>1?'are':'is'} priced at ${esc(state.shop)}.`:''}</p>`}
   const where=state.shop&&state.shop!=='Somewhere else'?esc(state.shop)+', w':'W';
   return`${banners()}${sumStrip('Shop')}<div class="bar"><h2 style="margin-right:auto">Shopping list</h2><button class="small" data-act="copy">Copy list</button></div>
-  <p class="muted" style="margin-top:-8px">${where}eek from Monday ${weekDates()[0]}. Tick what you already have and it comes off the total.</p><p id="copyMsg" class="muted"></p>
+  <p class="muted" style="margin-top:-8px">${where}eek from Monday ${weekDates()[0]}. Tick what you already have and it comes off the total.${pics?' Tap Change to pick a different product.':''}</p><p id="copyMsg" class="muted"></p>${sv}
   <div class="cols"><div>${sec}</div><div>${st.length?`<section class="aisle"><h3>Check your cupboard</h3><ul class="list">${st.map(l=>`<li><label style="grid-template-columns:minmax(0,1fr) auto"><span class="nm">${esc(l.g.name)}</span><span class="q" style="grid-column:2">${fmtQ(l.q,l.g.unit)}</span></label></li>`).join('')}</ul><p class="muted">Not counted in the total.</p></section>`:''}
   <div class="waste"><b>${gbp(waste)}</b> of fresh food will probably be left at the end of the week. <span class="muted">Another ${gbp(kept)} of cupboard and freezer food carries over to next week.</span></div></div></div>`;
 }
 const packTxt=g=>g.unit?fmtQ(g.pack,g.unit):g.pack===1?'1':'pack of '+g.pack;
 function listText(){
   const{lines}=shop(state.plan.slots);
-  return AISLES.map((a,ai)=>{const ls=lines.filter(l=>!l.staple&&l.g.aisle===ai&&!state.got[l.g.id]);return ls.length?a+'\n'+ls.map(l=>`- ${l.g.name}: ${l.packs} × ${packTxt(l.g)} (${gbp(l.cost)})`).join('\n'):''}).filter(Boolean).join('\n\n');
+  return AISLES.map((a,ai)=>{const ls=lines.filter(l=>!l.staple&&l.g.aisle===ai&&!state.got[l.g.id]);return ls.length?a+'\n'+ls.map(l=>`- ${l.g.name}: ${l.packs} × ${l.e.p?l.e.p.name+(l.e.p.r===myRet()?'':' ('+RNAME[l.e.p.r]+')'):packTxt(l.g)} (${gbp(l.cost)})`).join('\n'):''}).filter(Boolean).join('\n\n');
+}
+
+function swapSheet(id){
+  const g=IM.get(id);if(!g||!CAT?.by.has(id))return;const cur=EF.get(id).p,mr=myRet(),picked=(state.pick||{})[id];
+  const ps=[...CAT.by.get(id)].sort((a,b)=>(a.r===mr?0:1)-(b.r===mr?0:1)||perU(a)-perU(b));
+  const row=p=>`<li>${thumb(p,52)}<div><div>${esc(p.name)}</div><div class="m">${RNAME[p.r]} · <b>${gbp(p.price)}</b> · ${perTxt(p)}${p.lp?' · '+gbp(p.lp)+' '+(LOYAL[p.r]||'member price'):''}${p.promo&&!p.lp?' · '+esc(p.promo):''}</div></div>${cur&&cur.k===p.k?'<span class="m">Chosen</span>':`<button class="small" data-use="${esc(p.k)}">Use</button>`}</li>`;
+  openModal(`<h2 id="mtitle">${esc(g.name)}</h2><p class="muted">Cheapest per ${g.unit==='g'?'kg':g.unit==='ml'?'litre':'item'} first${mr?`, ${esc(state.shop)} at the top`:''}. We only show plain versions, so allergy settings still apply. Always check the packet.</p>
+    ${picked&&mr?`<p><button class="small" data-use="">Go back to the cheapest at ${esc(state.shop)}</button></p>`:''}<ul class="plist">${ps.map(row).join('')}</ul>`,b=>{
+    b.addEventListener('click',e=>{const t=e.target.closest('[data-use]');if(!t)return;state.pick=state.pick||{};if(t.dataset.use)state.pick[id]=t.dataset.use;else delete state.pick[id];save();closeModal();render()})});
 }
 
 /* ---------- family ---------- */
@@ -809,12 +871,13 @@ function editRecipe(id,draft){
 
 /* ---------- prices ---------- */
 function vPrices(){
-  const rows=AISLES.map((a,ai)=>state.ings.filter(g=>g.aisle===ai).sort((x,y)=>x.name.localeCompare(y.name)).map(g=>`<tr><td>${esc(g.name)}${g.fresh?' <small class="muted">fresh</small>':''}</td>
-    <td><label>Pack (${g.unit||'items'})<input type="number" min="0" step="any" data-pi="${esc(g.id)}" data-k="pack" value="${g.pack}"></label></td>
-    <td><label>Price £<input type="number" min="0" step=".01" data-pi="${esc(g.id)}" data-k="price" value="${g.price}"></label></td>
-    <td><label class="pill" style="margin:0"><input type="checkbox" data-pi="${esc(g.id)}" data-k="staple" ${g.staple?'checked':''}>Always have it</label></td></tr>`).join('')).join('');
+  const rows=AISLES.map((a,ai)=>state.ings.filter(g=>g.aisle===ai).sort((x,y)=>x.name.localeCompare(y.name)).map(g=>{const p=EF.get(g.id).p;return`<tr><td>${esc(g.name)}${g.fresh?' <small class="muted">fresh</small>':''}${!p&&CAT?.by.has(g.id)?`<br><button class="txt" data-swap="${esc(g.id)}">Pick a real product</button>`:''}</td>
+    ${p?`<td colspan="2"><div class="pp">${thumb(p)}<div><div>${esc(p.name)}</div><div class="m">${RNAME[p.r]} · ${gbp(p.price)}${p.lp?' ('+gbp(p.lp)+' '+(LOYAL[p.r]||'member price')+')':''} · <button class="txt" data-swap="${esc(g.id)}" style="min-height:0;font-size:14px">Change</button></div></div></div></td>`:`<td><label>Pack (${g.unit||'items'})<input type="number" min="0" step="any" data-pi="${esc(g.id)}" data-k="pack" value="${g.pack}"></label></td>
+    <td><label>Price £<input type="number" min="0" step=".01" data-pi="${esc(g.id)}" data-k="price" value="${g.price}"></label></td>`}
+    <td><label class="pill" style="margin:0"><input type="checkbox" data-pi="${esc(g.id)}" data-k="staple" ${g.staple?'checked':''}>Always have it</label></td></tr>`}).join('')).join('');
+  const real=state.ings.filter(g=>EF.get(g.id).p).length,upd=CAT?.updated?new Date(CAT.updated).toLocaleDateString('en-GB',{day:'numeric',month:'long'}):'';
   return`${state.stale&&state.plan?banners():''}<div class="bar"><h2 style="margin-right:auto">Prices</h2><button class="pri small" data-act="newing">Add an ingredient</button></div>
-  <p class="muted" style="margin-top:0">Rough estimates for supermarket own-label ranges. Change any to match your shop. Tick "Always have it" for things like oil and spices and they won't count towards the shop.</p>
+  <p class="muted" style="margin-top:0">${real?`${real} items use real products${myRet()?` from ${esc(state.shop)}`:''}, prices checked ${upd}. Tap Change to pick another. The rest are rough estimates you can change.`:myRet()||!CAT?'Rough estimates for supermarket own-label ranges. Change any to match your shop.':`We have real prices for Tesco, Sainsbury's, Asda, Aldi and Morrisons. Set where you usually shop on the Family page to use them. Until then these are rough estimates you can change.`} Tick "Always have it" for things like oil and spices and they won't count towards the shop.</p>
   <div class="scroll"><table class="price"><thead><tr><th>Ingredient</th><th>Pack size</th><th>Price</th><th>Cupboard</th></tr></thead><tbody>${rows}</tbody></table></div>
   <p style="margin-top:20px"><button class="small" data-act="resetprices">Reset prices to estimates</button></p>`;
 }
@@ -1007,6 +1070,7 @@ V.addEventListener('click',e=>{
   if(act==='install'&&deferredInstall){deferredInstall.prompt();deferredInstall.userChoice.finally(()=>{deferredInstall=null;render()});return}
   if(act==='noinstall'){state.noInstall=true;save();return render()}
   if(t.dataset.slot)return slotModal(t.dataset.slot,t.dataset.for);
+  if(t.dataset.swap)return swapSheet(t.dataset.swap);
   if(t.dataset.who){curWho=t.dataset.who;return render()}
   if(t.dataset.day!==undefined){curDay=+t.dataset.day;wholeWeek=false;return render()}
   if(act==='week'){wholeWeek=!wholeWeek;return render()}
@@ -1035,7 +1099,7 @@ V.addEventListener('input',e=>{
 V.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.pf&&ob)return;
-  if(t.id==='shopSel'){state.shop=t.value;save();return}
+  if(t.id==='shopSel'){state.shop=t.value;save();return render()}
   if(t.id==='bud'){const v=+t.value;if(v>0){state.budget=v;save();plan()}else t.value=state.budget;return}
   if(t.dataset.got!==undefined){state.got[t.dataset.got]=t.checked;save();t.closest('li').classList.toggle('done',t.checked);header();return}
   if(t.dataset.pi){const g=state.ings.find(x=>x.id===t.dataset.pi);if(!g)return;if(t.dataset.k==='staple')g.staple=t.checked;else{const v=+t.value;if(t.value===''||!(v>=0)||(t.dataset.k==='pack'&&v<=0)){t.value=g[t.dataset.k];return}g[t.dataset.k]=v}state.stale=true;save();index();header();return}
@@ -1058,7 +1122,7 @@ window.addEventListener('hashchange',()=>{closeModal();render();window.scrollTo(
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;if(route()!=='setup')render()});
 window.addEventListener('appinstalled',()=>{deferredInstall=null;state.noInstall=true;save();render()});
 if(canApp&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-index();render();
+index();render();fetchCat();
 if(state.onboarded&&!state.plan)plan();
 (async()=>{try{AI=window.claude&&window.claude.use?await window.claude.use('sample'):null}catch(e){AI=null}aiChecked=true;if(!AI&&ob)ob.mode='manual';if(route()==='setup')render()})();
 }
