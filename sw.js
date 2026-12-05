@@ -1,5 +1,5 @@
 // Offline support. Bump VERSION whenever you publish, so phones pick up the new app.
-const VERSION='fmp-v3';
+const VERSION='fmp-v4';
 const SHELL=['./','index.html','manifest.webmanifest','fonts/inter.woff2','fonts/rubik.woff2','icons/icon.svg','icons/icon-192.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSION).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==VERSION).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});

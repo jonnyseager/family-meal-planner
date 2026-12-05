@@ -721,7 +721,7 @@ function parseText(t){
 function addRecipeSheet(){
   openModal(`<h2 id="mtitle">Add a recipe</h2>
   <h3>From a website</h3><p class="muted" style="margin:2px 0 8px">Paste the link to a recipe page. Works with BBC Good Food, BBC Food and most recipe blogs. Some sites, like Tesco, block this, so paste the text instead.</p>
-  <div class="compose" style="grid-template-columns:minmax(0,1fr) auto"><input id="iurl" type="url" inputmode="url" placeholder="https://www.bbcgoodfood.com/recipes/…" aria-label="Recipe link"><button class="pri" id="igo">Import</button></div><p id="imsg" class="muted" role="status"></p>
+  ${framed?`<p class="note" style="margin:0 0 6px"><span>Importing from a link only works in the app itself. <a href="https://jonnyseager.github.io/family-meal-planner/#recipes" target="_blank" rel="noopener" style="color:var(--carrot-ink);font-weight:600">Open the app</a></span></p>`:''}<div class="compose" style="grid-template-columns:minmax(0,1fr) auto${framed?';display:none':''}"><input id="iurl" type="url" inputmode="url" placeholder="https://www.bbcgoodfood.com/recipes/…" aria-label="Recipe link"><button class="pri" id="igo">Import</button></div><p id="imsg" class="muted" role="status"></p>
   <h3>Paste the recipe text</h3><p class="muted" style="margin:2px 0 8px">Copy the ingredients and method from anywhere and paste them here.</p>
   <textarea id="itxt" placeholder="Chicken curry&#10;Serves 4&#10;Ingredients&#10;2 tbsp oil&#10;1 onion, chopped&#10;…&#10;Method&#10;Fry the onion…" aria-label="Recipe text"></textarea>
   <p><button id="itgo">Read it</button> <span id="itmsg" class="muted" role="status"></span></p>
