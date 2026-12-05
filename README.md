@@ -13,6 +13,12 @@ https://jonnyseager.github.io/family-meal-planner/
 
 Offline mode and "Add to home screen" need https, so use the Pages link rather than opening the file directly.
 
+## Recipe import
+Recipes → Add a recipe accepts a web link or pasted text. Links go through a small Supabase Edge Function
+(`supabase/functions/recipe-import`, project `family-meal-planner`) that reads the page's standard recipe data and
+returns only the recipe. It stores nothing. Some sites (Tesco, Asda and others) block it; pasting the text works for those.
+Unmatched ingredients can be created on the spot, and every recipe has an allergy check so nothing unmatched slips past it.
+
 ## Publishing an update
 Change `VERSION` in `sw.js` (e.g. `fmp-v2` to `fmp-v3`) whenever you push, so phones that installed the app pick up the new version.
 

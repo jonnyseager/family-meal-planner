@@ -387,7 +387,7 @@ function index(){
   RM=new Map(BUILTIN.concat(state.mine).map(r=>[r.id,r]));
   IM=new Map(state.ings.map(i=>[i.id,i]));
   MM=new Map(state.members.map(m=>[m.id,m]));
-  TG=new Map();RM.forEach((r,id)=>{const t=new Set();r.items.forEach(([i])=>(IM.get(i)?.tags||[]).forEach(x=>t.add(x)));TG.set(id,t)});
+  TG=new Map();RM.forEach((r,id)=>{const t=new Set(r.xtags||[]);r.items.forEach(([i])=>(IM.get(i)?.tags||[]).forEach(x=>t.add(x)));TG.set(id,t)});
 }
 const mult=m=>(AGES.find(a=>a[0]===m.age)||AGES[4])[2];
 const isVeg=id=>{const t=TG.get(id);return!(t.has('meat')||t.has('fish'))};
@@ -646,27 +646,162 @@ function viewRecipe(id){
     const e=b.querySelector('#redit');if(e)e.onclick=()=>editRecipe(id);
   });
 }
-function editRecipe(id){
-  const ex=state.mine.find(r=>r.id===id);
-  const r=ex?JSON.parse(JSON.stringify(ex)):{id:'u'+uid(),name:'',meal:'dinner',mins:30,items:[['',0]],method:''};
-  const ingOpts=v=>'<option value="">Choose…</option>'+[...state.ings].sort((a,b)=>a.name.localeCompare(b.name)).map(g=>`<option value="${esc(g.id)}" ${g.id===v?'selected':''}>${esc(g.name)}</option>`).join('');
-  const rows=()=>r.items.map(([i,q],k)=>`<div class="irow"><select data-ri="${k}" aria-label="Ingredient">${ingOpts(i)}</select><input type="number" min="0" step="any" data-rq="${k}" value="${q||''}" aria-label="Amount"><span>${IM.get(i)?.unit||(i?'each':'')}</span><button class="small" data-rx="${k}" aria-label="Remove ingredient">✕</button></div>`).join('');
-  const draw=b=>{b.querySelector('#irows').innerHTML=rows()};
-  openModal(`<h2 id="mtitle">${ex?'Edit your recipe':'Add your own recipe'}</h2>
+/* ---------- import and new ingredients ---------- */
+const IMPORT_FN='https://bzgjdldjfyrcyeudonvs.supabase.co/functions/v1/recipe-import';
+const SYN={ban:['banana'],app:['apple'],grp:['grape'],sat:['easy peeler','satsuma','clementine','mandarin'],car:['carrot'],oni:['onion','red onion','brown onion','white onion'],gar:['garlic clove','garlic'],
+  pot:['potato','new potato','baking potato','maris piper'],swp:['sweet potato'],bro:['broccoli'],pep:['red pepper','green pepper','yellow pepper','bell pepper','peppers'],cuc:['cucumber'],spi:['spinach'],mus:['mushroom'],
+  mnc:['beef mince','minced beef','mince','ground beef','lean mince'],chk:['chicken thigh','chicken breast','chicken'],sau:['sausage'],ham:['ham'],bac:['bacon','smoked bacon','streaky bacon','pancetta','lardon'],sal:['salmon'],
+  mlk:['milk','semi-skimmed milk','whole milk'],but:['butter','unsalted butter'],ched:['cheddar','grated cheese','mature cheddar'],yog:['natural yoghurt','greek yoghurt','yoghurt','yogurt'],moz:['mozzarella'],egg:['egg'],hum:['houmous','hummus'],
+  brd:['sliced bread','bread'],wrp:['tortilla','wrap'],crm:['crumpet'],oat:['porridge oats','rolled oats','oats'],cfl:['cornflakes'],pas:['pasta','penne','fusilli','rigatoni','macaroni','farfalle','conchiglie'],spg:['spaghetti','linguine','tagliatelle'],
+  ric:['basmati rice','long grain rice','rice'],noo:['egg noodle','noodle'],tom:['chopped tomatoes','tinned tomatoes','canned tomatoes','plum tomatoes','tin of tomatoes','chopped tinned tomatoes'],psa:['passata'],bbn:['baked beans'],kid:['kidney bean'],chp:['chickpea'],len:['red lentil','lentil'],
+  coc:['coconut milk'],tun:['tuna'],scn:['sweetcorn'],pbt:['peanut butter'],jam:['jam'],rck:['rice cake'],rai:['raisin','sultana'],stk:['stock cube','chicken stock','beef stock','vegetable stock','stock pot','stock'],flr:['plain flour','flour'],
+  oil:['vegetable oil','sunflower oil','olive oil','rapeseed oil','oil'],cur:['curry powder'],chl:['chilli powder','chili powder'],soy:['soy sauce'],pea:['frozen peas','peas'],mxv:['mixed veg','frozen veg','mixed vegetables'],ber:['frozen berries','mixed berries','berries'],ffn:['fish finger'],chi:['oven chips']};
+const EACH={bac:25,gar:5,stk:500,oni:150,car:80,pot:200,swp:250,bro:350,mus:15,chk:130,sal:120,spi:30,tom:400,psa:500,kid:400,chp:400,bbn:415,coc:400,tun:145,scn:326,len:100};
+const UNITS=[[/^(kg|kilos?|kilograms?)\b/,'g',1000],[/^(g|grams?|gr)\b/,'g',1],[/^(ml|millilitres?|milliliters?)\b/,'ml',1],[/^(l|litres?|liters?)\b/,'ml',1000],[/^(tbsp|tbs|tablespoons?|tbl)\b/,'ml',15],[/^(tsp|teaspoons?)\b/,'ml',5],
+  [/^(cups?)\b/,'ml',240],[/^(oz|ounces?)\b/,'g',28.35],[/^(lbs?|pounds?)\b/,'g',453.6],[/^(cloves?)\b/,'item',1],[/^(tins?|cans?)\b/,'tin',1],[/^(rashers?|slices?|fillets?|pieces?|large|medium|small|whole)\b/,'item',1],[/^(pinch|handful|knob|sprig|bunch|dash|splash)\b/,'vague',1]];
+const FR={'½':' 1/2','¼':' 1/4','¾':' 3/4','⅓':' 1/3','⅔':' 2/3','⅛':' 1/8'};
+const num=s=>{s=s.trim();let m=s.match(/^(\d+)\s+(\d+)\/(\d+)$/);if(m)return +m[1]+m[2]/m[3];m=s.match(/^(\d+)\/(\d+)$/);if(m)return m[1]/m[2];return parseFloat(s)};
+function parseLine(raw){
+  let s=' '+raw.toLowerCase().replace(/[½¼¾⅓⅔⅛]/g,c=>FR[c]).replace(/(\d)-(\d+\/\d+)/g,'$1 $2').replace(/\s+/g,' ')+' ';
+  s=s.replace(/(\d+(?:\.\d+)?\s?(?:g|ml|kg|l))\s?\/\s?\d+(?:\.\d+)?\s?(?:oz|fl oz|lb|pints?)\b/g,'$1').replace(/(\d+(?:\.\d+)?\s?(?:oz|lb))\s?\/\s?(\d+(?:\.\d+)?\s?(?:g|kg))/g,'$2');
+  s=s.trim();
+  let qty=null,unit='item',mul=1,m;
+  // "2 x 400g tins of chickpeas" or "2 400g tins"
+  if(m=s.match(/^(\d+(?:\.\d+)?)(?:\s*[x×]\s*|\s+)(\d+(?:\.\d+)?)\s?(g|ml|kg)\b\s*(?:tins?|cans?|packs?|pots?|bags?|jars?|cartons?|packets?)?\s*(?:of\s+)?(.*)$/)){
+    mul=+m[1];qty=+m[2]*(m[3]==='kg'?1000:1);unit=m[3]==='ml'?'ml':'g';s=m[4];qty*=mul}
+  else if(m=s.match(/^((?:\d+\s+)?\d+\/\d+|\d*\.?\d+)\s*(?:-\s*(?:\d+\/\d+|\d*\.?\d+))?\s*(.*)$/)){
+    qty=num(m[1]);s=m[2].trim();
+    for(const[re,u,f]of UNITS){const um=s.match(re);if(um){s=s.slice(um[0].length).trim();if(u==='tin'){const tm=s.match(/^\(?(\d+)\s?(g|ml)\)?\s*/);qty*=tm?+tm[1]:400;unit=tm&&tm[2]==='ml'?'ml':'g';if(tm)s=s.slice(tm[0].length)}else if(u==='vague'){unit='vague'}else{unit=u;qty*=f}break}}
+    const tin=s.match(/^\(?(\d+)\s?(g|ml)\)?\s*(?:tins?|cans?)?\s*/);if(unit==='item'&&tin&&/tin|can/.test(raw.toLowerCase())){qty*=+tin[1];unit=tin[2]==='ml'?'ml':'g';s=s.slice(tin[0].length)}
+  }
+  s=s.replace(/^(?:a\s+)?(?:thumb-sized|thumb|small|large|medium|big)?\s*(?:piece|chunk|knob)s?\s+of\s+/,'').replace(/^of\s+/,'').replace(/\(.*?\)/g,' ').replace(/\b(finely|roughly|thinly|freshly|chopped|sliced|diced|grated|crushed|minced|peeled|deseeded|trimmed|drained|rinsed|beaten|softened|melted|to serve|optional)\b/g,(w)=>/chopped/.test(w)&&/tomato/.test(s)?w:'').replace(/\s+/g,' ').trim();
+  const full=s.replace(/,/g,' ').replace(/\s+/g,' ').trim();s=s.split(',').map(x=>x.trim()).filter(Boolean)[0]||'';
+  return{raw,qty,unit,name:s,full};
+}
+const FREE=/^(sea |black |white |freshly ground |a little |some )?(salt|pepper|black pepper|salt and pepper|salt & pepper|salt and black pepper|water|boiling water|cold water|ice|cooking spray)$/;
+const phr=p=>new RegExp('\\b'+p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(e?s)?\\b');
+const NOTIT=/spring onion|cherry tomato|tomato pur|sun-?dried|tomato paste|coconut cream|ginger|garam masala|ground almond/;
+function matchIng(name){
+  if(NOTIT.test(name))return null;
+  let best=null,len=0;
+  for(const g of state.ings){for(const p of(SYN[g.id]||[g.name.toLowerCase().replace(/s$/,'')])){if(p.length>len&&phr(p).test(name)){best=g;len=p.length}}}
+  return best;
+}
+function toUnit(p,g){
+  if(p.qty==null||p.unit==='vague')return null;
+  const gu=g.unit||'item';
+  if(gu==='g'||gu==='ml'){if(p.unit==='g'||p.unit==='ml')return p.qty;if(p.unit==='item'&&EACH[g.id])return p.qty*EACH[g.id];return null}
+  if(p.unit==='item')return p.qty;
+  if((p.unit==='g'||p.unit==='ml')&&EACH[g.id])return p.qty/EACH[g.id];
+  return null;
+}
+const rnd=q=>q>=20?Math.round(q/5)*5:q>=2?Math.round(q):Math.round(q*100)/100;
+function guessMeal(n){n=n.toLowerCase();if(/porridge|pancake|granola|overnight oats|breakfast|muesli|french toast|eggs? on toast/.test(n))return'breakfast';if(/sandwich|wrap|soup|salad|toastie|quesadilla/.test(n))return'lunch';if(/cookie|muffin|flapjack|bites|biscuit|traybake|energy ball|cake/.test(n))return'snack';return'dinner'}
+function draftFrom(d){
+  const serves=d.servings||4,items=[],skipped=[];
+  for(const raw of d.ingredients){const p=parseLine(raw);if(!p.name)continue;if(FREE.test(p.name)){skipped.push(raw);continue}
+    const g=matchIng(p.name)||matchIng(p.full),q=g?toUnit(p,g):null;items.push([g?g.id:'',q!=null?rnd(q/serves):0,raw,p])}
+  return{id:'u'+uid(),name:d.name||'',meal:guessMeal(d.name||''),mins:d.minutes||30,items:items.length?items:[['',0]],method:(d.method||[]).join('\n\n'),src:d.source||'',serves,skipped};
+}
+function parseText(t){
+  const L=t.split(/\r?\n/).map(x=>x.replace(/^[\s•\-*▢☐□✓·]+/,'').trim()).filter(Boolean);
+  let name='',serves=null,mins=null,mode='',ing=[],meth=[];
+  for(const l of L){
+    const low=l.toLowerCase();
+    const sv=low.match(/(?:serves|servings|makes|feeds)\s*:?\s*(\d+)/);if(sv&&!serves){serves=+sv[1];if(l.length<30)continue}
+    const tm=low.match(/(?:total time|cook time|ready in)\s*:?\s*(?:(\d+)\s*h\w*)?\s*(?:(\d+)\s*m)/);if(tm&&!mins){mins=(+tm[1]||0)*60+(+tm[2]||0);if(l.length<40)continue}
+    if(/^ingredients?:?$/.test(low)){mode='i';continue}
+    if(/^(method|instructions|directions|steps|preparation|how to make( it)?):?$/.test(low)){mode='m';continue}
+    if(!name&&!mode&&!/^\d/.test(l)){name=l;continue}
+    if(mode==='i')ing.push(l);else if(mode==='m')meth.push(l.replace(/^(step\s*)?\d+[.):]?\s*/i,''));
+    else if(/^(\d|[½¼¾⅓⅔]|a |an |one |two |pinch|handful)/i.test(l)&&l.length<90)ing.push(l);else meth.push(l);
+  }
+  return{name,servings:serves,minutes:mins,ingredients:ing,method:meth};
+}
+function addRecipeSheet(){
+  openModal(`<h2 id="mtitle">Add a recipe</h2>
+  <h3>From a website</h3><p class="muted" style="margin:2px 0 8px">Paste the link to a recipe page. Works with BBC Good Food, BBC Food and most recipe blogs. Some sites, like Tesco, block this, so paste the text instead.</p>
+  <div class="compose" style="grid-template-columns:minmax(0,1fr) auto"><input id="iurl" type="url" inputmode="url" placeholder="https://www.bbcgoodfood.com/recipes/…" aria-label="Recipe link"><button class="pri" id="igo">Import</button></div><p id="imsg" class="muted" role="status"></p>
+  <h3>Paste the recipe text</h3><p class="muted" style="margin:2px 0 8px">Copy the ingredients and method from anywhere and paste them here.</p>
+  <textarea id="itxt" placeholder="Chicken curry&#10;Serves 4&#10;Ingredients&#10;2 tbsp oil&#10;1 onion, chopped&#10;…&#10;Method&#10;Fry the onion…" aria-label="Recipe text"></textarea>
+  <p><button id="itgo">Read it</button> <span id="itmsg" class="muted" role="status"></span></p>
+  <h3>Type it in yourself</h3><p><button id="iman">Start a blank recipe</button></p>`,b=>{
+    b.querySelector('#iman').onclick=()=>editRecipe(null);
+    b.querySelector('#itgo').onclick=()=>{const d=parseText(b.querySelector('#itxt').value);if(!d.ingredients.length){b.querySelector('#itmsg').textContent="I couldn't find any ingredients. Put each one on its own line, under the word Ingredients.";return}editRecipe(null,draftFrom(d))};
+    const go=async()=>{const u=b.querySelector('#iurl').value.trim(),m=b.querySelector('#imsg');
+      if(!/^https?:\/\/\S+\.\S+/.test(u)){m.textContent='That needs to be a full web link, starting with https://';return}
+      m.textContent='Reading the recipe…';b.querySelector('#igo').disabled=true;
+      try{const r=await fetch(IMPORT_FN+'?url='+encodeURIComponent(u));const d=await r.json();
+        if(d.error){m.textContent=d.error==='no_recipe'?"That page doesn't have a recipe I can read. Copy the ingredients and method into the box below instead.":d.status===403?'That site blocks apps from reading it. Copy the ingredients and method into the box below instead.':"I couldn't open that page. Check the link, or paste the recipe text below.";b.querySelector('#igo').disabled=false;return}
+        if(!d.ingredients?.length){m.textContent="I found the recipe but no ingredient list. Paste the text below instead.";b.querySelector('#igo').disabled=false;return}
+        editRecipe(null,draftFrom(d));
+      }catch(e){m.textContent=navigator.onLine?"Importing from a link doesn't work here. Paste the recipe text below instead.":"You're offline. Try again when you have signal, or paste the text below.";b.querySelector('#igo').disabled=false}};
+    b.querySelector('#igo').onclick=go;b.querySelector('#iurl').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go()}});
+  });
+}
+const CONTAINS=['meat','fish',...ALG.filter(a=>a!=='fish')];
+const DETECT={meat:/chicken|beef|pork|lamb|bacon|ham\b|chorizo|sausage|mince|turkey|duck|salami|pancetta|lardon|gammon|beef stock|chicken stock|gelatine/,fish:/fish|salmon|tuna|cod|haddock|prawn|shrimp|anchov|mackerel|sardine|crab|mussel|squid|worcestershire|fish sauce/,
+  gluten:/flour|bread|naan|pasta|spaghetti|noodle|wheat|couscous|breadcrumb|panko|barley|rye|pitta|tortilla|wrap|biscuit|soy sauce|semolina|bulgur/,dairy:/milk|cream|butter|cheese|cheddar|parmesan|mozzarella|yog(h)?urt|ghee|creme|crème|paneer|halloumi|feta|ricotta|mascarpone/,
+  egg:/\beggs?\b|mayonnaise|mayo|egg noodle|meringue/,nuts:/almond|peanut|cashew|walnut|pecan|hazelnut|pistachio|macadamia|\bnuts?\b|praline|marzipan|satay/,sesame:/sesame|tahini|houmous|hummus/,soy:/\bsoy|tofu|edamame|miso|tempeh/};
+const detectTags=lines=>CONTAINS.filter(c=>lines.some(l=>DETECT[c].test(String(l).toLowerCase().replace(/coconut milk|cream of tartar|peanut butter-free|nut-free|butternut|nutmeg|eggplant/g,' '))));
+function ingForm(d={}){
+  return`<div class="g3"><label>Name<input data-n="name" value="${esc(d.name||'')}"></label><label>Measured in<select data-n="unit"><option value="g" ${d.unit==='g'?'selected':''}>grams</option><option value="ml" ${d.unit==='ml'?'selected':''}>millilitres</option><option value="" ${d.unit===''?'selected':''}>items</option></select></label>
+  <label>Pack size<input data-n="pack" type="number" min="0" step="any" inputmode="decimal" value="${d.pack||''}"></label><label>Price £<input data-n="price" type="number" min="0" step=".01" inputmode="decimal"></label>
+  <label>Aisle<select data-n="aisle">${AISLES.map((a,i)=>`<option value="${i}" ${i===(d.aisle??4)?'selected':''}>${a}</option>`).join('')}</select></label></div>
+  <label class="pill"><input type="checkbox" data-n="fresh"> Goes off within a week</label>
+  <fieldset style="margin-top:8px"><legend>Does it contain any of these? This keeps allergies and vegetarians safe.</legend><div class="chipset">${CONTAINS.map(c=>`<button type="button" class="chip${c==='meat'||c==='fish'?'':' alg'}" data-tg="${c}" aria-pressed="false">${cap(c)}</button>`).join('')}<button type="button" class="chip" data-tg="none" aria-pressed="false">None of these</button></div></fieldset>
+  <p class="ierr" style="color:var(--red);margin:6px 0 0"></p>`;
+}
+function bindIngForm(root){root.addEventListener('click',e=>{const c=e.target.closest('[data-tg]');if(!c||!root.contains(c))return;const on=c.getAttribute('aria-pressed')!=='true';c.setAttribute('aria-pressed',on);
+  if(c.dataset.tg==='none'&&on)root.querySelectorAll('[data-tg]:not([data-tg=none])').forEach(x=>x.setAttribute('aria-pressed','false'));else if(on)root.querySelector('[data-tg=none]').setAttribute('aria-pressed','false')})}
+function readIngForm(root){
+  const v=k=>root.querySelector(`[data-n=${k}]`),err=root.querySelector('.ierr');
+  const name=v('name').value.trim(),pack=+v('pack').value,price=v('price').value===''?NaN:+v('price').value;
+  const tags=[...root.querySelectorAll('[data-tg][aria-pressed=true]')].map(x=>x.dataset.tg),none=tags.includes('none');
+  if(!name||!(pack>0)||!(price>=0)){err.textContent='Add a name, pack size and price.';return null}
+  if(!tags.length){err.textContent='Tick what it contains, or None of these.';return null}
+  if(state.ings.some(g=>g.name.toLowerCase()===name.toLowerCase())){err.textContent='You already have an ingredient called '+name+'.';return null}
+  const g={id:'i'+uid(),name:cap(name),unit:v('unit').value,pack,price,aisle:+v('aisle').value,fresh:v('fresh').checked,tags:none?[]:tags,staple:false};
+  state.ings.push(g);save();index();return g;
+}
+function addIngSheet(){openModal(`<h2 id="mtitle">Add an ingredient</h2><p class="muted">Use the price and pack size from your usual shop.</p><div id="nif">${ingForm()}</div><p><button class="pri" id="nisave">Add ingredient</button></p>`,b=>{
+  const f=b.querySelector('#nif');bindIngForm(f);b.querySelector('#nisave').onclick=()=>{const g=readIngForm(f);if(g){state.stale=true;save();closeModal();render()}}})}
+
+function editRecipe(id,draft){
+  const ex=id&&state.mine.find(r=>r.id===id);
+  const r=draft||(ex?JSON.parse(JSON.stringify(ex)):{id:'u'+uid(),name:'',meal:'dinner',mins:30,items:[['',0]],method:''});
+  let newAt=-1;
+  const xt=new Set(r.xtags||(draft?detectTags(r.items.map(x=>x[2]).concat(r.skipped||[])):[]));
+  const ingOpts=v=>'<option value="">Choose…</option><option value="__new">+ New ingredient…</option>'+[...state.ings].sort((a,b)=>a.name.localeCompare(b.name)).map(g=>`<option value="${esc(g.id)}" ${g.id===v?'selected':''}>${esc(g.name)}</option>`).join('');
+  const rows=()=>r.items.map(([i,q,raw],k)=>{const g=IM.get(i),bad=raw&&(!i||!(q>0));
+    return`${raw?`<p class="muted" style="margin:10px 0 2px;${bad?'color:var(--carrot-ink)':''}">${esc(raw)}${!i?' · pick a match or leave blank to skip':!(q>0)?' · check the amount':''}</p>`:''}<div class="irow"><select data-ri="${k}" aria-label="Ingredient">${ingOpts(i)}</select><input type="number" min="0" step="any" inputmode="decimal" data-rq="${k}" value="${q||''}" aria-label="Amount"><span>${g?(g.unit||'each'):''}</span><button class="small" data-rx="${k}" aria-label="Remove ingredient">✕</button></div>
+    ${newAt===k?`<div class="newing" style="background:var(--soft);border-radius:12px;padding:12px 14px;margin:6px 0 10px">${ingForm({name:raw?cap(r.items[k][3]?.name||''):'',unit:r.items[k][3]?.unit==='ml'?'ml':r.items[k][3]?.unit==='item'?'':'g'})}<p style="margin:8px 0 0"><button class="pri small" data-nadd="${k}">Add and use it</button> <button class="small" data-ncancel>Cancel</button></p></div>`:''}`}).join('');
+  const draw=b=>{b.querySelector('#irows').innerHTML=rows();const f=b.querySelector('.newing');if(f){bindIngForm(f);f.querySelector('[data-n=name]').focus()}};
+  const host=r.src?(()=>{try{return new URL(r.src).hostname.replace(/^www\./,'')}catch(e){return''}})():'';
+  openModal(`<h2 id="mtitle">${ex?'Edit your recipe':draft?'Check the import':'Add your own recipe'}</h2>
+  ${draft?`<p class="muted" style="margin-top:4px">${host?`From ${esc(host)}. `:''}Amounts are for one adult: we divided by ${r.serves} servings. Check anything in orange.${r.skipped?.length?` Left out: ${esc(r.skipped.join(', '))}.`:''}</p>`:''}
   <div class="g3"><label>Recipe name<input id="rn" value="${esc(r.name)}"></label><label>Meal<select id="rm">${MEALS.concat('snack').map(m=>`<option value="${m}" ${m===r.meal?'selected':''}>${ML[m]}</option>`).join('')}</select></label><label>Minutes<input id="rt" type="number" min="0" value="${r.mins}"></label></div>
-  <p class="muted" style="margin:4px 0 8px">Ingredients for one adult portion. Children's portions are scaled for you. Missing an ingredient? Add it in Prices first.</p>
+  <h3>Ingredients</h3><p class="muted" style="margin:2px 0 8px">For one adult portion. Children's portions are scaled for you.</p>
   <div id="irows"></div><p><button class="small" id="iadd">Add ingredient</button></p>
-  <label for="rmeth">Method</label><textarea id="rmeth">${esc(r.method)}</textarea>
+  <label for="rmeth">Method</label><textarea id="rmeth" style="min-height:140px">${esc(r.method)}</textarea>
+  <fieldset style="margin-top:14px" id="xt"><legend><b style="color:var(--ink)">Allergy check.</b> Tick everything this recipe contains, including anything not in the list above.${draft?' We ticked what we spotted in the original recipe. Please check it.':''}</legend><div class="chipset">${CONTAINS.map(c=>`<button type="button" class="chip${c==='meat'||c==='fish'?'':' alg'}" data-xt="${c}" aria-pressed="${xt.has(c)}">${cap(c)}</button>`).join('')}</div></fieldset>
   <p id="rerr" style="color:var(--red)"></p><p style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="rsave">Save recipe</button>${ex?'<button id="rdel">Delete recipe</button>':''}</p>`,b=>{
     draw(b);
-    b.querySelector('#irows').addEventListener('change',e=>{const t=e.target;if(t.dataset.ri){r.items[+t.dataset.ri][0]=t.value;draw(b)}if(t.dataset.rq)r.items[+t.dataset.rq][1]=+t.value});
-    b.querySelector('#irows').addEventListener('click',e=>{const t=e.target.closest('[data-rx]');if(t){r.items.splice(+t.dataset.rx,1);draw(b)}});
+    const box=b.querySelector('#irows');
+    box.addEventListener('change',e=>{const t=e.target;if(t.dataset.ri){const k=+t.dataset.ri;if(t.value==='__new'){newAt=k;draw(b);return}r.items[k][0]=t.value;const p=r.items[k][3],g=IM.get(t.value);if(p&&g&&!(r.items[k][1]>0)){const q=toUnit(p,g);if(q!=null)r.items[k][1]=rnd(q/(r.serves||1))}draw(b)}if(t.dataset.rq)r.items[+t.dataset.rq][1]=+t.value});
+    box.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
+      if(t.dataset.rx){r.items.splice(+t.dataset.rx,1);if(newAt>=0)newAt=-1;draw(b)}
+      if(t.hasAttribute('data-ncancel')){newAt=-1;draw(b)}
+      if(t.dataset.nadd){const k=+t.dataset.nadd,g=readIngForm(box.querySelector('.newing'));if(!g)return;r.items[k][0]=g.id;const p=r.items[k][3];if(p&&!(r.items[k][1]>0)){const q=toUnit(p,g);if(q!=null)r.items[k][1]=rnd(q/(r.serves||1))}newAt=-1;draw(b)}});
     b.querySelector('#iadd').onclick=()=>{r.items.push(['',0]);draw(b)};
-    b.querySelector('#rsave').onclick=()=>{
+    b.querySelector('#xt').addEventListener('click',e=>{const c=e.target.closest('[data-xt]');if(!c)return;const k=c.dataset.xt;if(xt.has(k))xt.delete(k);else xt.add(k);c.setAttribute('aria-pressed',xt.has(k))});
+    b.querySelector('#rsave').onclick=e=>{
       r.name=b.querySelector('#rn').value.trim();r.meal=b.querySelector('#rm').value;r.mins=+b.querySelector('#rt').value||0;r.method=b.querySelector('#rmeth').value.trim();
-      r.items=r.items.filter(([i,q])=>i&&q>0);
-      if(!r.name||!r.items.length){b.querySelector('#rerr').textContent='Add a name and at least one ingredient with an amount.';if(!r.items.length)r.items=[['',0]];draw(b);return}
-      if(ex)Object.assign(ex,r);else state.mine.push(r);state.stale=true;save();closeModal();render();
+      const keep=r.items.filter(([i,q])=>i&&q>0),drop=r.items.filter(([i,q,raw])=>raw&&!(i&&q>0));
+      if(!r.name||!keep.length){b.querySelector('#rerr').textContent='Add a name and at least one ingredient with an amount.';return}
+      if(drop.length&&!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Save without '+drop.length+' unmatched';b.querySelector('#rerr').textContent='These will be left out: '+drop.map(x=>x[2]).join('; ');return}
+      const out={id:r.id,name:r.name,meal:r.meal,mins:r.mins,items:keep.map(([i,q])=>[i,q]),method:r.method,xtags:[...xt],...(r.src?{src:r.src}:{})};
+      if(ex)Object.assign(ex,out);else state.mine.push(out);state.stale=true;save();closeModal();render();
     };
     const del=b.querySelector('#rdel');if(del)del.onclick=()=>{if(del.dataset.sure){state.mine=state.mine.filter(x=>x.id!==id);state.members.forEach(m=>MEALS.concat('snack').forEach(k=>{if(m.fixed[k]===id)m.fixed[k]=''}));state.stale=true;save();closeModal();render()}else{del.dataset.sure=1;del.textContent='Tap again to delete'}};
   });
@@ -678,15 +813,10 @@ function vPrices(){
     <td><label>Pack (${g.unit||'items'})<input type="number" min="0" step="any" data-pi="${esc(g.id)}" data-k="pack" value="${g.pack}"></label></td>
     <td><label>Price £<input type="number" min="0" step=".01" data-pi="${esc(g.id)}" data-k="price" value="${g.price}"></label></td>
     <td><label class="pill" style="margin:0"><input type="checkbox" data-pi="${esc(g.id)}" data-k="staple" ${g.staple?'checked':''}>Always have it</label></td></tr>`).join('')).join('');
-  return`${state.stale&&state.plan?banners():''}<div class="bar"><h2 style="margin-right:auto">Prices</h2><button data-act="resetprices">Reset to estimates</button></div>
+  return`${state.stale&&state.plan?banners():''}<div class="bar"><h2 style="margin-right:auto">Prices</h2><button class="pri small" data-act="newing">Add an ingredient</button></div>
   <p class="muted" style="margin-top:0">Rough estimates for supermarket own-label ranges. Change any to match your shop. Tick "Always have it" for things like oil and spices and they won't count towards the shop.</p>
   <div class="scroll"><table class="price"><thead><tr><th>Ingredient</th><th>Pack size</th><th>Price</th><th>Cupboard</th></tr></thead><tbody>${rows}</tbody></table></div>
-  <h3 style="margin-top:28px">Add an ingredient</h3>
-  <div class="g3" style="margin-top:10px"><label>Name<input id="ni-name"></label><label>Measured in<select id="ni-unit"><option value="g">grams</option><option value="ml">millilitres</option><option value="">items</option></select></label>
-  <label>Pack size<input id="ni-pack" type="number" min="0" step="any"></label><label>Price £<input id="ni-price" type="number" min="0" step=".01"></label>
-  <label>Aisle<select id="ni-aisle">${AISLES.map((a,i)=>`<option value="${i}">${a}</option>`).join('')}</select></label></div>
-  <label class="pill"><input type="checkbox" id="ni-fresh"> Goes off within a week</label>
-  <p><button class="pri" data-act="adding">Add ingredient</button> <span id="ni-msg" class="muted"></span></p>`;
+  <p style="margin-top:20px"><button class="small" data-act="resetprices">Reset prices to estimates</button></p>`;
 }
 
 /* ---------- setup chat ---------- */
@@ -890,11 +1020,9 @@ V.addEventListener('click',e=>{
   if(t.dataset.view)return viewRecipe(t.dataset.view);
   if(t.dataset.edit)return editRecipe(t.dataset.edit);
   if(t.dataset.hide){const id=t.dataset.hide;state.hidden=state.hidden.includes(id)?state.hidden.filter(x=>x!==id):[...state.hidden,id];state.stale=true;save();return render()}
-  if(act==='newrec')return editRecipe(null);
+  if(act==='newrec')return addRecipeSheet();
   if(act==='resetprices'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Tap again to reset all prices';return}const d=new Map(defIngs().map(g=>[g.id,g]));state.ings=state.ings.map(g=>d.get(g.id)?{...g,pack:d.get(g.id).pack,price:d.get(g.id).price,staple:d.get(g.id).staple}:g);state.stale=true;save();return render()}
-  if(act==='adding'){const n=$('#ni-name').value.trim(),p=+$('#ni-pack').value,pr=+$('#ni-price').value;
-    if(!n||!(p>0)||$('#ni-price').value===''||!(pr>=0)){$('#ni-msg').textContent='Add a name, pack size and price.';return}
-    state.ings.push({id:'i'+uid(),name:n,unit:$('#ni-unit').value,pack:p,price:pr,aisle:+$('#ni-aisle').value,fresh:$('#ni-fresh').checked,tags:[],staple:false});save();render();$('#ni-msg').textContent=n+' added.';return}
+  if(act==='newing')return addIngSheet();
 });
 V.addEventListener('keydown',e=>{if(e.target.id==='say'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();aiSay(e.target.value)}});
 V.addEventListener('input',e=>{
