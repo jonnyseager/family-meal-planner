@@ -1,0 +1,17 @@
+{
+  "name": "Family Meal Planner",
+  "short_name": "Meal Planner",
+  "description": "Plan your family's meals for the week, person by person, with a shopping list that fits your budget.",
+  "start_url": "./#plan",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF7F2",
+  "theme_color": "#1E3F2E",
+  "lang": "en-GB",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

@@ -2,12 +2,21 @@
 
 A web app that plans a family's meals and snacks for the week from each person's profile, then builds a shopping list that fits a weekly budget.
 
-- Single file: `index.html`. No build step, no server. Open it in a browser.
-- Data is saved in the browser (localStorage). Nothing is sent anywhere, except the optional AI setup chat, which only runs when the page is hosted as a Claude artifact.
+- The app is `index.html`. No build step, no server.
+- It installs to a phone's home screen and works offline (`manifest.webmanifest`, `sw.js`, `icons/`, `fonts/`).
+- Data is saved on the device (localStorage). Nothing is sent anywhere, except the optional AI setup chat, which only runs when the page is hosted as a Claude artifact.
 - Prices are rough UK own-label estimates and can be edited in the app.
 
 ## Run it
-Open `index.html` in any browser, or turn on GitHub Pages (Settings > Pages > Deploy from branch > main / root).
+Turn on GitHub Pages (Settings > Pages > Deploy from branch > main / root). The app is then at
+https://jonnyseager.github.io/family-meal-planner/
+
+Offline mode and "Add to home screen" need https, so use the Pages link rather than opening the file directly.
+
+## Publishing an update
+Change `VERSION` in `sw.js` (e.g. `fmp-v2` to `fmp-v3`) whenever you push, so phones that installed the app pick up the new version.
 
 ## Status
 Prototype for testing with family friends. See the PRD in Notion for scope and decisions.
+
+Fonts: Inter and Rubik, both under the SIL Open Font License.
