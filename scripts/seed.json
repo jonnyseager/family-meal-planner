@@ -1,0 +1,1910 @@
+{
+ "ingredients": [
+  {
+   "id": "ban",
+   "name": "Bananas",
+   "unit": "",
+   "pack": 5,
+   "price": 0.85,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "app",
+   "name": "Apples",
+   "unit": "",
+   "pack": 6,
+   "price": 1.15,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "grp",
+   "name": "Grapes",
+   "unit": "g",
+   "pack": 500,
+   "price": 1.85,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "sat",
+   "name": "Easy peelers",
+   "unit": "",
+   "pack": 8,
+   "price": 1.69,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "car",
+   "name": "Carrots",
+   "unit": "g",
+   "pack": 1000,
+   "price": 0.55,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "oni",
+   "name": "Onions",
+   "unit": "g",
+   "pack": 1000,
+   "price": 0.85,
+   "aisle": 0,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "gar",
+   "name": "Garlic cloves",
+   "unit": "",
+   "pack": 40,
+   "price": 0.75,
+   "aisle": 0,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "pot",
+   "name": "Potatoes",
+   "unit": "g",
+   "pack": 2000,
+   "price": 1.25,
+   "aisle": 0,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "swp",
+   "name": "Sweet potatoes",
+   "unit": "g",
+   "pack": 1000,
+   "price": 1.1,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "bro",
+   "name": "Broccoli",
+   "unit": "g",
+   "pack": 360,
+   "price": 0.69,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "pep",
+   "name": "Peppers",
+   "unit": "",
+   "pack": 3,
+   "price": 1.25,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "cuc",
+   "name": "Cucumber",
+   "unit": "",
+   "pack": 1,
+   "price": 0.75,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "spi",
+   "name": "Spinach",
+   "unit": "g",
+   "pack": 240,
+   "price": 1.15,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "mus",
+   "name": "Mushrooms",
+   "unit": "g",
+   "pack": 300,
+   "price": 0.95,
+   "aisle": 0,
+   "fresh": true,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "mnc",
+   "name": "Beef mince",
+   "unit": "g",
+   "pack": 500,
+   "price": 2.49,
+   "aisle": 1,
+   "fresh": true,
+   "tags": [
+    "meat"
+   ],
+   "staple": false
+  },
+  {
+   "id": "chk",
+   "name": "Chicken thigh fillets",
+   "unit": "g",
+   "pack": 1000,
+   "price": 4.6,
+   "aisle": 1,
+   "fresh": true,
+   "tags": [
+    "meat"
+   ],
+   "staple": false
+  },
+  {
+   "id": "sau",
+   "name": "Pork sausages",
+   "unit": "",
+   "pack": 8,
+   "price": 1.79,
+   "aisle": 1,
+   "fresh": true,
+   "tags": [
+    "meat",
+    "gluten"
+   ],
+   "staple": false
+  },
+  {
+   "id": "ham",
+   "name": "Cooked ham slices",
+   "unit": "g",
+   "pack": 125,
+   "price": 1.15,
+   "aisle": 1,
+   "fresh": true,
+   "tags": [
+    "meat"
+   ],
+   "staple": false
+  },
+  {
+   "id": "bac",
+   "name": "Smoked bacon",
+   "unit": "g",
+   "pack": 300,
+   "price": 2.1,
+   "aisle": 1,
+   "fresh": true,
+   "tags": [
+    "meat"
+   ],
+   "staple": false
+  },
+  {
+   "id": "sal",
+   "name": "Salmon fillets",
+   "unit": "",
+   "pack": 2,
+   "price": 3.39,
+   "aisle": 1,
+   "fresh": true,
+   "tags": [
+    "fish"
+   ],
+   "staple": false
+  },
+  {
+   "id": "mlk",
+   "name": "Milk",
+   "unit": "ml",
+   "pack": 2272,
+   "price": 1.65,
+   "aisle": 2,
+   "fresh": true,
+   "tags": [
+    "dairy"
+   ],
+   "staple": false
+  },
+  {
+   "id": "but",
+   "name": "Butter",
+   "unit": "g",
+   "pack": 250,
+   "price": 1.85,
+   "aisle": 2,
+   "fresh": false,
+   "tags": [
+    "dairy"
+   ],
+   "staple": false
+  },
+  {
+   "id": "ched",
+   "name": "Cheddar",
+   "unit": "g",
+   "pack": 400,
+   "price": 3.1,
+   "aisle": 2,
+   "fresh": false,
+   "tags": [
+    "dairy"
+   ],
+   "staple": false
+  },
+  {
+   "id": "yog",
+   "name": "Natural yoghurt",
+   "unit": "g",
+   "pack": 500,
+   "price": 0.8,
+   "aisle": 2,
+   "fresh": true,
+   "tags": [
+    "dairy"
+   ],
+   "staple": false
+  },
+  {
+   "id": "moz",
+   "name": "Mozzarella",
+   "unit": "g",
+   "pack": 125,
+   "price": 0.65,
+   "aisle": 2,
+   "fresh": true,
+   "tags": [
+    "dairy"
+   ],
+   "staple": false
+  },
+  {
+   "id": "egg",
+   "name": "Eggs",
+   "unit": "",
+   "pack": 12,
+   "price": 2.95,
+   "aisle": 2,
+   "fresh": false,
+   "tags": [
+    "egg"
+   ],
+   "staple": false
+  },
+  {
+   "id": "hum",
+   "name": "Houmous",
+   "unit": "g",
+   "pack": 200,
+   "price": 0.85,
+   "aisle": 2,
+   "fresh": true,
+   "tags": [
+    "sesame"
+   ],
+   "staple": false
+  },
+  {
+   "id": "brd",
+   "name": "Sliced bread",
+   "unit": "",
+   "pack": 20,
+   "price": 1.05,
+   "aisle": 3,
+   "fresh": true,
+   "tags": [
+    "gluten"
+   ],
+   "staple": false
+  },
+  {
+   "id": "wrp",
+   "name": "Tortilla wraps",
+   "unit": "",
+   "pack": 8,
+   "price": 1.1,
+   "aisle": 3,
+   "fresh": false,
+   "tags": [
+    "gluten"
+   ],
+   "staple": false
+  },
+  {
+   "id": "crm",
+   "name": "Crumpets",
+   "unit": "",
+   "pack": 6,
+   "price": 0.75,
+   "aisle": 3,
+   "fresh": true,
+   "tags": [
+    "gluten"
+   ],
+   "staple": false
+  },
+  {
+   "id": "oat",
+   "name": "Porridge oats",
+   "unit": "g",
+   "pack": 1000,
+   "price": 1.05,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [
+    "gluten"
+   ],
+   "staple": false
+  },
+  {
+   "id": "cfl",
+   "name": "Cornflakes",
+   "unit": "g",
+   "pack": 500,
+   "price": 1.1,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [
+    "gluten"
+   ],
+   "staple": false
+  },
+  {
+   "id": "pas",
+   "name": "Pasta",
+   "unit": "g",
+   "pack": 1000,
+   "price": 0.95,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [
+    "gluten"
+   ],
+   "staple": false
+  },
+  {
+   "id": "spg",
+   "name": "Spaghetti",
+   "unit": "g",
+   "pack": 1000,
+   "price": 0.95,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [
+    "gluten"
+   ],
+   "staple": false
+  },
+  {
+   "id": "ric",
+   "name": "Long grain rice",
+   "unit": "g",
+   "pack": 1000,
+   "price": 1,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "noo",
+   "name": "Egg noodles",
+   "unit": "g",
+   "pack": 250,
+   "price": 0.85,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [
+    "gluten",
+    "egg"
+   ],
+   "staple": false
+  },
+  {
+   "id": "tom",
+   "name": "Chopped tomatoes",
+   "unit": "g",
+   "pack": 400,
+   "price": 0.45,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "psa",
+   "name": "Passata",
+   "unit": "g",
+   "pack": 500,
+   "price": 0.55,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "bbn",
+   "name": "Baked beans",
+   "unit": "g",
+   "pack": 415,
+   "price": 0.55,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "kid",
+   "name": "Kidney beans",
+   "unit": "g",
+   "pack": 400,
+   "price": 0.5,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "chp",
+   "name": "Chickpeas",
+   "unit": "g",
+   "pack": 400,
+   "price": 0.55,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "len",
+   "name": "Red lentils",
+   "unit": "g",
+   "pack": 500,
+   "price": 1.15,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "coc",
+   "name": "Coconut milk",
+   "unit": "ml",
+   "pack": 400,
+   "price": 0.95,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "tun",
+   "name": "Tuna chunks",
+   "unit": "g",
+   "pack": 145,
+   "price": 0.89,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [
+    "fish"
+   ],
+   "staple": false
+  },
+  {
+   "id": "scn",
+   "name": "Sweetcorn (tin)",
+   "unit": "g",
+   "pack": 326,
+   "price": 0.65,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "pbt",
+   "name": "Peanut butter",
+   "unit": "g",
+   "pack": 340,
+   "price": 1.35,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [
+    "nuts"
+   ],
+   "staple": false
+  },
+  {
+   "id": "jam",
+   "name": "Strawberry jam",
+   "unit": "g",
+   "pack": 454,
+   "price": 0.79,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "rck",
+   "name": "Rice cakes",
+   "unit": "",
+   "pack": 17,
+   "price": 0.85,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "rai",
+   "name": "Raisins",
+   "unit": "g",
+   "pack": 500,
+   "price": 1.65,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "stk",
+   "name": "Stock cubes",
+   "unit": "",
+   "pack": 12,
+   "price": 0.85,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": true
+  },
+  {
+   "id": "flr",
+   "name": "Plain flour",
+   "unit": "g",
+   "pack": 1500,
+   "price": 0.75,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [
+    "gluten"
+   ],
+   "staple": true
+  },
+  {
+   "id": "oil",
+   "name": "Vegetable oil",
+   "unit": "ml",
+   "pack": 1000,
+   "price": 1.85,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": true
+  },
+  {
+   "id": "cur",
+   "name": "Mild curry powder",
+   "unit": "g",
+   "pack": 100,
+   "price": 1,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": true
+  },
+  {
+   "id": "chl",
+   "name": "Chilli powder",
+   "unit": "g",
+   "pack": 50,
+   "price": 0.85,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [],
+   "staple": true
+  },
+  {
+   "id": "soy",
+   "name": "Soy sauce",
+   "unit": "ml",
+   "pack": 150,
+   "price": 0.75,
+   "aisle": 4,
+   "fresh": false,
+   "tags": [
+    "soy",
+    "gluten"
+   ],
+   "staple": true
+  },
+  {
+   "id": "pea",
+   "name": "Frozen peas",
+   "unit": "g",
+   "pack": 1000,
+   "price": 1.2,
+   "aisle": 5,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "mxv",
+   "name": "Frozen mixed veg",
+   "unit": "g",
+   "pack": 1000,
+   "price": 1.1,
+   "aisle": 5,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "ber",
+   "name": "Frozen mixed berries",
+   "unit": "g",
+   "pack": 500,
+   "price": 2.2,
+   "aisle": 5,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  },
+  {
+   "id": "ffn",
+   "name": "Fish fingers",
+   "unit": "",
+   "pack": 10,
+   "price": 1.65,
+   "aisle": 5,
+   "fresh": false,
+   "tags": [
+    "fish",
+    "gluten"
+   ],
+   "staple": false
+  },
+  {
+   "id": "chi",
+   "name": "Oven chips",
+   "unit": "g",
+   "pack": 1500,
+   "price": 1.75,
+   "aisle": 5,
+   "fresh": false,
+   "tags": [],
+   "staple": false
+  }
+ ],
+ "recipes": [
+  {
+   "id": "b1",
+   "name": "Porridge with banana",
+   "meal": "breakfast",
+   "mins": 10,
+   "items": [
+    [
+     "oat",
+     50
+    ],
+    [
+     "mlk",
+     200
+    ],
+    [
+     "ban",
+     1
+    ]
+   ],
+   "method": "Simmer the oats in the milk for 4 to 5 minutes, stirring. Top with sliced banana.",
+   "xtags": []
+  },
+  {
+   "id": "b2",
+   "name": "Cornflakes and milk",
+   "meal": "breakfast",
+   "mins": 2,
+   "items": [
+    [
+     "cfl",
+     40
+    ],
+    [
+     "mlk",
+     150
+    ]
+   ],
+   "method": "Pour and serve.",
+   "xtags": []
+  },
+  {
+   "id": "b3",
+   "name": "Toast and jam",
+   "meal": "breakfast",
+   "mins": 5,
+   "items": [
+    [
+     "brd",
+     2
+    ],
+    [
+     "but",
+     10
+    ],
+    [
+     "jam",
+     20
+    ]
+   ],
+   "method": "Toast the bread, butter it and spread with jam.",
+   "xtags": []
+  },
+  {
+   "id": "b4",
+   "name": "Scrambled eggs on toast",
+   "meal": "breakfast",
+   "mins": 10,
+   "items": [
+    [
+     "egg",
+     2
+    ],
+    [
+     "brd",
+     2
+    ],
+    [
+     "but",
+     10
+    ],
+    [
+     "mlk",
+     20
+    ]
+   ],
+   "method": "Whisk the eggs with a splash of milk. Cook gently in butter, stirring, until just set. Serve on buttered toast.",
+   "xtags": []
+  },
+  {
+   "id": "b5",
+   "name": "Yoghurt, berries and oats",
+   "meal": "breakfast",
+   "mins": 5,
+   "items": [
+    [
+     "yog",
+     150
+    ],
+    [
+     "ber",
+     80
+    ],
+    [
+     "oat",
+     30
+    ]
+   ],
+   "method": "Defrost the berries overnight in the fridge or microwave for a minute. Layer with yoghurt and a sprinkle of oats.",
+   "xtags": []
+  },
+  {
+   "id": "b6",
+   "name": "Peanut butter toast and banana",
+   "meal": "breakfast",
+   "mins": 5,
+   "items": [
+    [
+     "brd",
+     2
+    ],
+    [
+     "pbt",
+     25
+    ],
+    [
+     "ban",
+     0.5
+    ]
+   ],
+   "method": "Toast the bread, spread with peanut butter and top with sliced banana.",
+   "xtags": []
+  },
+  {
+   "id": "b7",
+   "name": "Crumpets and butter",
+   "meal": "breakfast",
+   "mins": 5,
+   "items": [
+    [
+     "crm",
+     2
+    ],
+    [
+     "but",
+     10
+    ]
+   ],
+   "method": "Toast the crumpets and butter them while hot.",
+   "xtags": []
+  },
+  {
+   "id": "l1",
+   "name": "Cheese sandwich and an apple",
+   "meal": "lunch",
+   "mins": 5,
+   "items": [
+    [
+     "brd",
+     2
+    ],
+    [
+     "ched",
+     40
+    ],
+    [
+     "but",
+     10
+    ],
+    [
+     "app",
+     1
+    ]
+   ],
+   "method": "Butter the bread and fill with sliced cheddar. Apple on the side.",
+   "xtags": []
+  },
+  {
+   "id": "l2",
+   "name": "Ham and cucumber sandwich",
+   "meal": "lunch",
+   "mins": 5,
+   "items": [
+    [
+     "brd",
+     2
+    ],
+    [
+     "ham",
+     40
+    ],
+    [
+     "but",
+     10
+    ],
+    [
+     "cuc",
+     0.15
+    ]
+   ],
+   "method": "Butter the bread and fill with ham and sliced cucumber.",
+   "xtags": []
+  },
+  {
+   "id": "l3",
+   "name": "Tuna and sweetcorn wrap",
+   "meal": "lunch",
+   "mins": 5,
+   "items": [
+    [
+     "wrp",
+     1
+    ],
+    [
+     "tun",
+     70
+    ],
+    [
+     "scn",
+     40
+    ],
+    [
+     "yog",
+     20
+    ],
+    [
+     "cuc",
+     0.1
+    ]
+   ],
+   "method": "Mix drained tuna, sweetcorn and yoghurt. Spread on a wrap with sliced cucumber and roll up.",
+   "xtags": []
+  },
+  {
+   "id": "l4",
+   "name": "Beans on toast",
+   "meal": "lunch",
+   "mins": 5,
+   "items": [
+    [
+     "bbn",
+     200
+    ],
+    [
+     "brd",
+     2
+    ],
+    [
+     "but",
+     10
+    ]
+   ],
+   "method": "Heat the beans and pour over buttered toast.",
+   "xtags": []
+  },
+  {
+   "id": "l5",
+   "name": "Cheese and bean quesadilla",
+   "meal": "lunch",
+   "mins": 10,
+   "items": [
+    [
+     "wrp",
+     1
+    ],
+    [
+     "kid",
+     60
+    ],
+    [
+     "ched",
+     30
+    ],
+    [
+     "pep",
+     0.25
+    ]
+   ],
+   "method": "Lightly mash the beans and spread on half a wrap with grated cheese and chopped pepper. Fold and dry fry for 2 to 3 minutes a side.",
+   "xtags": []
+  },
+  {
+   "id": "l6",
+   "name": "Lentil and carrot soup with bread",
+   "meal": "lunch",
+   "mins": 30,
+   "items": [
+    [
+     "len",
+     60
+    ],
+    [
+     "car",
+     80
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "stk",
+     0.5
+    ],
+    [
+     "oil",
+     5
+    ],
+    [
+     "brd",
+     1
+    ]
+   ],
+   "method": "Soften chopped onion and carrot in the oil. Add lentils, stock and 300ml water a portion. Simmer for 20 minutes and blend. Serve with bread.",
+   "xtags": []
+  },
+  {
+   "id": "l7",
+   "name": "Jacket potato, beans and cheese",
+   "meal": "lunch",
+   "mins": 60,
+   "items": [
+    [
+     "pot",
+     300
+    ],
+    [
+     "bbn",
+     150
+    ],
+    [
+     "ched",
+     30
+    ]
+   ],
+   "method": "Bake the potatoes at 200C for an hour, or microwave for 8 to 10 minutes then crisp in the oven. Top with hot beans and grated cheese.",
+   "xtags": []
+  },
+  {
+   "id": "l8",
+   "name": "Houmous and veg wrap",
+   "meal": "lunch",
+   "mins": 5,
+   "items": [
+    [
+     "wrp",
+     1
+    ],
+    [
+     "hum",
+     50
+    ],
+    [
+     "car",
+     50
+    ],
+    [
+     "cuc",
+     0.15
+    ],
+    [
+     "pep",
+     0.25
+    ]
+   ],
+   "method": "Spread houmous on a wrap, add grated carrot and sliced veg, and roll up.",
+   "xtags": []
+  },
+  {
+   "id": "d1",
+   "name": "Spaghetti bolognese",
+   "meal": "dinner",
+   "mins": 35,
+   "items": [
+    [
+     "mnc",
+     125
+    ],
+    [
+     "spg",
+     90
+    ],
+    [
+     "tom",
+     100
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "car",
+     50
+    ],
+    [
+     "gar",
+     1
+    ],
+    [
+     "oil",
+     5
+    ]
+   ],
+   "method": "Fry chopped onion, carrot and garlic in oil for 5 minutes. Add the mince and brown it. Add the tomatoes and simmer for 20 minutes. Serve with cooked spaghetti.",
+   "xtags": []
+  },
+  {
+   "id": "d2",
+   "name": "Chicken and veg traybake",
+   "meal": "dinner",
+   "mins": 45,
+   "items": [
+    [
+     "chk",
+     150
+    ],
+    [
+     "pot",
+     200
+    ],
+    [
+     "pep",
+     0.5
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "oil",
+     10
+    ]
+   ],
+   "method": "Chop the potatoes, peppers and onion. Toss with the chicken and oil on a tray. Roast at 200C for 35 to 40 minutes until the chicken is cooked through.",
+   "xtags": []
+  },
+  {
+   "id": "d3",
+   "name": "Sausages, mash and peas",
+   "meal": "dinner",
+   "mins": 35,
+   "items": [
+    [
+     "sau",
+     2
+    ],
+    [
+     "pot",
+     250
+    ],
+    [
+     "but",
+     10
+    ],
+    [
+     "mlk",
+     30
+    ],
+    [
+     "pea",
+     80
+    ],
+    [
+     "stk",
+     0.25
+    ]
+   ],
+   "method": "Grill or oven cook the sausages for 20 to 25 minutes. Boil the potatoes and mash with butter and milk. Cook the peas. Make gravy with the stock cube.",
+   "xtags": []
+  },
+  {
+   "id": "d4",
+   "name": "Fish fingers, chips and peas",
+   "meal": "dinner",
+   "mins": 25,
+   "items": [
+    [
+     "ffn",
+     4
+    ],
+    [
+     "chi",
+     150
+    ],
+    [
+     "pea",
+     80
+    ]
+   ],
+   "method": "Oven cook the chips and fish fingers as the packs say. Boil the peas.",
+   "xtags": []
+  },
+  {
+   "id": "d5",
+   "name": "Chicken curry and rice",
+   "meal": "dinner",
+   "mins": 40,
+   "items": [
+    [
+     "chk",
+     130
+    ],
+    [
+     "ric",
+     75
+    ],
+    [
+     "oni",
+     60
+    ],
+    [
+     "tom",
+     100
+    ],
+    [
+     "coc",
+     50
+    ],
+    [
+     "cur",
+     5
+    ],
+    [
+     "gar",
+     1
+    ],
+    [
+     "oil",
+     5
+    ]
+   ],
+   "method": "Fry onion and garlic in oil. Add the curry powder, then the chicken in chunks. Add the tomatoes and coconut milk and simmer for 20 minutes. Serve with rice.",
+   "xtags": []
+  },
+  {
+   "id": "d6",
+   "name": "Veggie chilli and rice",
+   "meal": "dinner",
+   "mins": 35,
+   "items": [
+    [
+     "kid",
+     120
+    ],
+    [
+     "tom",
+     120
+    ],
+    [
+     "pep",
+     0.5
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "ric",
+     75
+    ],
+    [
+     "chl",
+     3
+    ],
+    [
+     "oil",
+     5
+    ]
+   ],
+   "method": "Fry onion and pepper in oil. Add chilli powder, tomatoes and drained beans. Simmer for 20 minutes. Serve with rice.",
+   "xtags": []
+  },
+  {
+   "id": "d7",
+   "name": "Beef chilli and rice",
+   "meal": "dinner",
+   "mins": 40,
+   "items": [
+    [
+     "mnc",
+     110
+    ],
+    [
+     "kid",
+     60
+    ],
+    [
+     "tom",
+     100
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "ric",
+     75
+    ],
+    [
+     "chl",
+     3
+    ]
+   ],
+   "method": "Brown the mince with chopped onion. Add chilli powder, tomatoes and drained beans and simmer for 25 minutes. Serve with rice.",
+   "xtags": []
+  },
+  {
+   "id": "d8",
+   "name": "Tuna pasta bake",
+   "meal": "dinner",
+   "mins": 35,
+   "items": [
+    [
+     "pas",
+     90
+    ],
+    [
+     "tun",
+     60
+    ],
+    [
+     "scn",
+     40
+    ],
+    [
+     "psa",
+     100
+    ],
+    [
+     "ched",
+     30
+    ]
+   ],
+   "method": "Cook the pasta. Mix with passata, tuna and sweetcorn. Top with cheese and bake at 200C for 15 minutes.",
+   "xtags": []
+  },
+  {
+   "id": "d9",
+   "name": "Macaroni cheese and broccoli",
+   "meal": "dinner",
+   "mins": 30,
+   "items": [
+    [
+     "pas",
+     90
+    ],
+    [
+     "ched",
+     50
+    ],
+    [
+     "mlk",
+     150
+    ],
+    [
+     "but",
+     10
+    ],
+    [
+     "flr",
+     10
+    ],
+    [
+     "bro",
+     80
+    ]
+   ],
+   "method": "Cook the pasta and broccoli. Melt the butter, stir in the flour, then whisk in the milk until thick. Add most of the cheese, mix with pasta and broccoli, top with the rest and grill.",
+   "xtags": []
+  },
+  {
+   "id": "d10",
+   "name": "Chickpea and spinach curry",
+   "meal": "dinner",
+   "mins": 30,
+   "items": [
+    [
+     "chp",
+     120
+    ],
+    [
+     "spi",
+     50
+    ],
+    [
+     "coc",
+     80
+    ],
+    [
+     "tom",
+     80
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "cur",
+     5
+    ],
+    [
+     "ric",
+     75
+    ],
+    [
+     "oil",
+     5
+    ]
+   ],
+   "method": "Fry the onion in oil, add the curry powder, tomatoes, coconut milk and chickpeas. Simmer for 15 minutes, stir in the spinach. Serve with rice.",
+   "xtags": []
+  },
+  {
+   "id": "d11",
+   "name": "Wrap pizzas",
+   "meal": "dinner",
+   "mins": 20,
+   "items": [
+    [
+     "wrp",
+     1.5
+    ],
+    [
+     "psa",
+     50
+    ],
+    [
+     "moz",
+     50
+    ],
+    [
+     "pep",
+     0.25
+    ],
+    [
+     "mus",
+     40
+    ]
+   ],
+   "method": "Spread passata on the wraps, top with sliced pepper, mushrooms and torn mozzarella. Bake at 200C for 8 to 10 minutes.",
+   "xtags": []
+  },
+  {
+   "id": "d12",
+   "name": "Chicken fajitas",
+   "meal": "dinner",
+   "mins": 25,
+   "items": [
+    [
+     "chk",
+     120
+    ],
+    [
+     "wrp",
+     2
+    ],
+    [
+     "pep",
+     0.5
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "yog",
+     30
+    ],
+    [
+     "ched",
+     20
+    ],
+    [
+     "chl",
+     2
+    ],
+    [
+     "oil",
+     5
+    ]
+   ],
+   "method": "Fry sliced chicken, peppers and onion with chilli powder. Serve in warm wraps with yoghurt and grated cheese.",
+   "xtags": []
+  },
+  {
+   "id": "d13",
+   "name": "Egg fried rice",
+   "meal": "dinner",
+   "mins": 20,
+   "items": [
+    [
+     "ric",
+     75
+    ],
+    [
+     "egg",
+     1.5
+    ],
+    [
+     "mxv",
+     100
+    ],
+    [
+     "soy",
+     10
+    ],
+    [
+     "oil",
+     10
+    ]
+   ],
+   "method": "Use cold cooked rice. Stir fry the veg in oil, add the rice, push to one side and scramble the eggs. Mix together with soy sauce.",
+   "xtags": []
+  },
+  {
+   "id": "d14",
+   "name": "Salmon, new potatoes and broccoli",
+   "meal": "dinner",
+   "mins": 30,
+   "items": [
+    [
+     "sal",
+     1
+    ],
+    [
+     "pot",
+     200
+    ],
+    [
+     "bro",
+     100
+    ],
+    [
+     "but",
+     5
+    ]
+   ],
+   "method": "Roast the salmon at 200C for 15 minutes. Boil the potatoes and broccoli. Serve with a little butter.",
+   "xtags": []
+  },
+  {
+   "id": "d15",
+   "name": "Sausage and bean casserole",
+   "meal": "dinner",
+   "mins": 45,
+   "items": [
+    [
+     "sau",
+     2
+    ],
+    [
+     "tom",
+     120
+    ],
+    [
+     "bbn",
+     100
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "pot",
+     200
+    ]
+   ],
+   "method": "Brown the sausages and onion. Add tomatoes and beans and simmer for 25 minutes. Serve with boiled or mashed potatoes.",
+   "xtags": []
+  },
+  {
+   "id": "d16",
+   "name": "Cottage pie",
+   "meal": "dinner",
+   "mins": 60,
+   "items": [
+    [
+     "mnc",
+     110
+    ],
+    [
+     "pot",
+     250
+    ],
+    [
+     "car",
+     60
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "pea",
+     40
+    ],
+    [
+     "stk",
+     0.5
+    ],
+    [
+     "mlk",
+     30
+    ],
+    [
+     "but",
+     10
+    ]
+   ],
+   "method": "Brown the mince with onion and carrot. Add stock and peas and simmer for 15 minutes. Top with mash made with milk and butter. Bake at 200C for 25 minutes.",
+   "xtags": []
+  },
+  {
+   "id": "d17",
+   "name": "Lentil bolognese",
+   "meal": "dinner",
+   "mins": 35,
+   "items": [
+    [
+     "len",
+     50
+    ],
+    [
+     "spg",
+     90
+    ],
+    [
+     "tom",
+     120
+    ],
+    [
+     "car",
+     50
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "gar",
+     1
+    ],
+    [
+     "oil",
+     5
+    ]
+   ],
+   "method": "Fry onion, carrot and garlic in oil. Add lentils, tomatoes and 100ml water a portion. Simmer for 25 minutes. Serve with spaghetti.",
+   "xtags": []
+  },
+  {
+   "id": "d18",
+   "name": "Chicken noodle stir fry",
+   "meal": "dinner",
+   "mins": 20,
+   "items": [
+    [
+     "noo",
+     75
+    ],
+    [
+     "chk",
+     110
+    ],
+    [
+     "pep",
+     0.5
+    ],
+    [
+     "mxv",
+     60
+    ],
+    [
+     "soy",
+     15
+    ],
+    [
+     "oil",
+     5
+    ]
+   ],
+   "method": "Cook the noodles. Stir fry sliced chicken in oil, add the veg, then the noodles and soy sauce.",
+   "xtags": []
+  },
+  {
+   "id": "d19",
+   "name": "Bacon and pea pasta",
+   "meal": "dinner",
+   "mins": 20,
+   "items": [
+    [
+     "pas",
+     90
+    ],
+    [
+     "bac",
+     50
+    ],
+    [
+     "pea",
+     60
+    ],
+    [
+     "ched",
+     20
+    ]
+   ],
+   "method": "Cook the pasta, adding the peas for the last 3 minutes. Fry chopped bacon. Mix everything with grated cheese and a splash of pasta water.",
+   "xtags": []
+  },
+  {
+   "id": "d20",
+   "name": "Sweet potato and chickpea stew",
+   "meal": "dinner",
+   "mins": 40,
+   "items": [
+    [
+     "swp",
+     150
+    ],
+    [
+     "chp",
+     100
+    ],
+    [
+     "tom",
+     100
+    ],
+    [
+     "oni",
+     50
+    ],
+    [
+     "cur",
+     3
+    ],
+    [
+     "ric",
+     60
+    ],
+    [
+     "oil",
+     5
+    ]
+   ],
+   "method": "Fry the onion in oil with curry powder. Add chopped sweet potato, tomatoes, chickpeas and a little water. Simmer for 25 minutes. Serve with rice.",
+   "xtags": []
+  },
+  {
+   "id": "s1",
+   "name": "Apple",
+   "meal": "snack",
+   "mins": 0,
+   "items": [
+    [
+     "app",
+     1
+    ]
+   ],
+   "method": "",
+   "xtags": []
+  },
+  {
+   "id": "s2",
+   "name": "Banana",
+   "meal": "snack",
+   "mins": 0,
+   "items": [
+    [
+     "ban",
+     1
+    ]
+   ],
+   "method": "",
+   "xtags": []
+  },
+  {
+   "id": "s3",
+   "name": "Grapes",
+   "meal": "snack",
+   "mins": 0,
+   "items": [
+    [
+     "grp",
+     80
+    ]
+   ],
+   "method": "",
+   "xtags": []
+  },
+  {
+   "id": "s4",
+   "name": "Yoghurt and berries",
+   "meal": "snack",
+   "mins": 2,
+   "items": [
+    [
+     "yog",
+     100
+    ],
+    [
+     "ber",
+     50
+    ]
+   ],
+   "method": "",
+   "xtags": []
+  },
+  {
+   "id": "s5",
+   "name": "Carrot sticks and houmous",
+   "meal": "snack",
+   "mins": 5,
+   "items": [
+    [
+     "car",
+     60
+    ],
+    [
+     "hum",
+     40
+    ]
+   ],
+   "method": "",
+   "xtags": []
+  },
+  {
+   "id": "s6",
+   "name": "Cheese and rice cakes",
+   "meal": "snack",
+   "mins": 2,
+   "items": [
+    [
+     "ched",
+     25
+    ],
+    [
+     "rck",
+     2
+    ]
+   ],
+   "method": "",
+   "xtags": []
+  },
+  {
+   "id": "s7",
+   "name": "Buttered toast",
+   "meal": "snack",
+   "mins": 3,
+   "items": [
+    [
+     "brd",
+     1
+    ],
+    [
+     "but",
+     7
+    ]
+   ],
+   "method": "",
+   "xtags": []
+  },
+  {
+   "id": "s8",
+   "name": "Raisins",
+   "meal": "snack",
+   "mins": 0,
+   "items": [
+    [
+     "rai",
+     25
+    ]
+   ],
+   "method": "",
+   "xtags": []
+  },
+  {
+   "id": "s9",
+   "name": "Easy peelers",
+   "meal": "snack",
+   "mins": 0,
+   "items": [
+    [
+     "sat",
+     2
+    ]
+   ],
+   "method": "",
+   "xtags": []
+  }
+ ]
+}
