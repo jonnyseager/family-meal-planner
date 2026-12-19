@@ -1,6 +1,6 @@
 # Family Meal Planner: native iOS app (iPhone and iPad)
 
-Status: draft for Jonny's sign-off. No code until it's signed off.
+Status: final draft for Jonny's sign-off. No code until it's signed off.
 Date: 19 Dec 2026
 Background: the Notion PRD "Family Meal Planner PRD (draft v0.1)" and its decision log. The web app in this repo (`index.html`) is the concept build.
 
@@ -35,6 +35,7 @@ Decisions made in conversation (19 Dec 2026):
 - Android. It's next, but the backend must not block it (see 5.2).
 - Payments and subscriptions. They're deferred, and pricing is still an open question in the PRD.
 - Ordering straight into supermarket baskets, nutrition targets, pantry inventory, and splitting one shop across several supermarkets (same as the PRD).
+- The AI setup chat (decided 19 Dec). Onboarding is tap-through only, and the AI comes later with its own privacy review.
 - Keeping the web build alive. It stays at its GitHub Pages address until the app launches, gets no new features, and is then retired.
 - Moving data out of the web build. No families use it yet.
 
@@ -95,7 +96,7 @@ Constraint from Jonny: "phenomenal visuals" with the concept's ideas kept. My pr
 
 - **Brand palette kept from the concept:** Deep Pantry Green `#1E3F2E`, Terracotta `#D4652A`, Warm Oat, Soft Linen, Espresso Charcoal, plus the per-person colours in `PAL`. Fonts: SF Pro for UI text so Dynamic Type works. Rubik, or a stronger display face, for headings.
 - **Liquid Glass** for navigation and controls (tab bar, toolbars, sheets). Content sits on warm, solid surfaces, not glass on glass.
-- **Food photography is the hero.** Every meal shows a photo: imported recipes bring theirs, and built-in recipes need a set (open question 1). Product photos from the catalogue already exist for the shopping list.
+- **Food photography is the hero.** Every meal shows a photo: imported recipes bring theirs. The 49 built-in recipes get AI-generated photos in one consistent style, each approved by Jonny's sister (decided 19 Dec). The photo set is produced before the mockup round so the mockups use real images. Product photos from the catalogue already exist for the shopping list.
 - **Motion:**
   - the plan "assembles" when generated, with meals dropping into slots day by day
   - the budget meter fills with a spring
@@ -135,7 +136,9 @@ Navigation on iPhone is a tab bar: **Week, Shop, Family, Recipes.** "Prices" fro
 
 ## 8. Constraints
 
-- **Build machine:** Jonny's Mac with Xcode. The code is written in this cloud session, where Swift can't be compiled for iOS. Either Jonny pulls and runs each build, or he attaches his Mac to the session (Remote Control) so builds, simulator runs and screenshots happen directly. Attaching is strongly preferred because it removes a round trip on every change.
+- **Build machine (decided 19 Dec):** Jonny's Mac with Xcode, attached to the build session through Remote Control. The builder runs `xcodebuild`, the simulator and screenshots directly. Each slice ends with a simulator build and screenshots, not with Jonny pulling the code.
+- **App identity (decided 19 Dec):** a neutral working bundle ID for now (`uk.familymealplanner.app` family of IDs for the app, widget, Share Extension and App Group; builder's call within that). The brand name, the legal owner (individual or company, and data controller) and an email-sending domain must be settled before the first external TestFlight build.
+- **Supabase (decided 19 Dec):** upgrade to the paid plan. Build against a branch or staging copy, never the live database directly. Daily backups on. A custom SMTP sender for email codes once the domain exists. The concept web build's `catalog()` must keep working until launch.
 - **Apple Developer account:** Jonny has one. TestFlight is for testers, then the App Store.
 - **Privacy:**
   - Allergies count as health data (UK GDPR special category).
@@ -159,8 +162,11 @@ Navigation on iPhone is a tab bar: **Week, Shop, Family, Recipes.** "Prices" fro
 
 Table and column names, the local cache technology, the project generator, the internal module structure, the testing framework, the animation implementation details, and how the planner function is split. Any call that changes what a user sees or what data leaves the device goes back to Jonny.
 
-## 11. Open questions (Jonny's)
+## 11. Open questions
 
-1. Food photos for the 49 built-in recipes: options are commissioning a shoot, licensed stock, or AI-generated images, and they look very different. (Raised in section 6.)
-2. AI setup chat: the concept's AI chat now *could* run for everyone through our own server and an Anthropic API key. That adds running cost and sends family details to Anthropic. In v1 or later?
-3. App name: still a placeholder. The shortlist was "Sorted for Tea" and "Feedfolk", and it's needed for the App Store listing.
+Resolved 19 Dec: photos (AI-generated, sister approves), AI setup chat (not in v1), Mac attached, Supabase paid plan, working bundle ID.
+
+Still open, needed before the first external TestFlight build (not blocking the start):
+1. App name. The shortlist was "Sorted for Tea" and "Feedfolk".
+2. Legal owner and data controller: Jonny alone, Jonny and his sister, or a company.
+3. A domain for the privacy policy page and the login-code emails.
