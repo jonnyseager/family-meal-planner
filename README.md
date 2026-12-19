@@ -40,3 +40,14 @@ the `APIFY_TOKEN` function secret). Refresh is manual, one POST per step:
 
 The app reads everything in one call to the public `catalog()` database function and keeps a copy for offline use.
 The Claude artifact can't reach Supabase, so it stays on estimates.
+
+## Backend (for the iOS app)
+
+The native app's data lives in the same Supabase project (London region). The web concept above is untouched.
+
+- **Tables:** households, members, household_users, household_invites, ingredients, ingredient_overrides, recipes, hidden_recipes, product_picks, plans, list_state. Row-level security keeps each household to itself. The 60 built-in ingredients and 44 recipes are global rows.
+- **Database functions:** `my_household`, `create_household`, `create_invite` (6-character code, 7 days), `join_household`, `leave_household`. A household and all its data go when its last adult leaves.
+- **`plan` function:** `generate`, `set_slot`, `split`, `refresh_list`. The planner runs on the server and every saved plan is checked against allergies and diets first. Apps can only read plans. Each write carries a version, so two phones can't overwrite each other.
+- **`delete-account` function:** leaves the household, then deletes the account.
+- **Live sync:** `plans` and `list_state` are on realtime. Plans are marked stale when members, budget, shop, eating together, hidden or custom recipes, or price overrides change.
+- **Tests:** `deno test supabase/functions/` (planner and plan function). `supabase/tests/*.sql` run against a branch database and roll back.
