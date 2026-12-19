@@ -24,4 +24,8 @@ A realistic home-cooked food photograph of {dish}, plated for one person. {style
 
 ## Chosen
 
-Not chosen yet.
+Style sentence: Flat lay shot straight down at 90 degrees on a Soft Linen cloth, even bright light with soft shadows, on a terracotta or deep green ceramic plate or bowl, nothing else on the cloth, clean slightly warm colours.
+
+Style B, chosen by Jonny on 19 Dec 2026. Reference image: the style B porridge (Drive file `Gemini_Generated_Image_40553ae73fe6df68.jpeg` in Style-round), saved as `reference.png`.
+
+Already done in the style round: b1, l1, d1, d2 (stored as `pending/<id>-2.jpg`).
