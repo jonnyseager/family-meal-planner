@@ -96,7 +96,7 @@ Constraint from Jonny: "phenomenal visuals" with the concept's ideas kept. My pr
 
 - **Brand palette kept from the concept:** Deep Pantry Green `#1E3F2E`, Terracotta `#D4652A`, Warm Oat, Soft Linen, Espresso Charcoal, plus the per-person colours in `PAL`. Fonts: SF Pro for UI text so Dynamic Type works. Rubik, or a stronger display face, for headings.
 - **Liquid Glass** for navigation and controls (tab bar, toolbars, sheets). Content sits on warm, solid surfaces, not glass on glass.
-- **Food photography is the hero.** Every meal shows a photo: imported recipes bring theirs. The 49 built-in recipes get AI-generated photos in one consistent style, each approved by Jonny's sister (decided 19 Dec). The photo set is produced before the mockup round so the mockups use real images. Product photos from the catalogue already exist for the shopping list.
+- **Food photography is the hero.** Every meal shows a photo: imported recipes bring theirs. The 44 built-in recipes get AI-generated photos in one consistent style, each approved by Jonny's sister (decided 19 Dec). The photo set is produced before the mockup round so the mockups use real images. Product photos from the catalogue already exist for the shopping list.
 - **Motion:**
   - the plan "assembles" when generated, with meals dropping into slots day by day
   - the budget meter fills with a spring
