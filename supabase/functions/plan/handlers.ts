@@ -27,8 +27,11 @@ export interface Write { plan: StoredPlan; expectedVersion: number | null; split
 // deno-lint-ignore no-explicit-any
 export interface Result { status: number; body: any; write?: Write }
 
+/** Next Monday, or today if it is Monday, by the UK calendar (the app's users are in the UK). */
 export function weekStartFor(today: Date): string {
-  const t = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  const [y, mo, da] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(today).split('-').map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, da));
   const dw = t.getUTCDay();
   t.setUTCDate(t.getUTCDate() + (dw === 1 ? 0 : (8 - dw) % 7));
   return t.toISOString().slice(0, 10);
@@ -56,7 +59,8 @@ function save(d: PlanData, slots: Slot[], list: ShoppingList, opts: { stale?: bo
 /** `tamper` exists only so tests can prove an unsafe plan is never saved. */
 export function handle(d: PlanData, body: Body, tamper?: (s: Slot[]) => Slot[]): Result {
   const c = context(d);
-  const safe = (slots: Slot[]) => validatePlan(slots, c.MM, c.RM, c.ings).length === 0;
+  const violations = (slots: Slot[]) => validatePlan(slots, c.MM, c.RM, c.ings);
+  const safe = (slots: Slot[]) => violations(slots).length === 0;
 
   if (body.action === 'generate') {
     let slots = generatePlan({ members: d.members, recipes: d.recipes, ings: c.ings, eff: c.eff, hh: d.hh, previous: d.plan?.slots ?? null, seed: d.seed });
@@ -77,7 +81,12 @@ export function handle(d: PlanData, body: Body, tamper?: (s: Slot[]) => Slot[]):
       if (!s.o.includes(body.recipeId) || !now.includes(body.recipeId)) return err(422, 'not_an_option');
     }
     const slots = d.plan.slots.map((x) => (x.id === s.id ? { ...x, r: body.recipeId, locked: body.recipeId !== null && body.locked } : x));
-    if (!safe(slots)) return err(422, 'unsafe_plan');
+    // A plan can already hold unsafe slots after someone's allergies change (it is then marked stale).
+    // Allow any swap that fixes or leaves those alone, but never one that adds a violation.
+    const before = violations(d.plan.slots), after = violations(slots);
+    if (after.some((v) => v.slotId === s.id) || after.length > before.length) {
+      return { status: 422, body: { error: 'unsafe_plan', violations: after } };
+    }
     return save(d, slots, c.list(slots));
   }
 

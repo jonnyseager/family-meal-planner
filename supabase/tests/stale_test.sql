@@ -3,7 +3,7 @@
 begin;
 do $$
 declare
-  h uuid; m uuid;
+  h uuid; m uuid; v int;
   sched jsonb := '{"breakfast":[true,true,true,true,true,true,true],"lunch":[true,true,true,true,true,true,true],"dinner":[true,true,true,true,true,true,true],"snacks":[1,1,1,1,1,1,1]}';
   fixed jsonb := '{"breakfast":"","lunch":"","dinner":"","snack":""}';
   procedure_reset text := 'update public.plans set stale = false where household_id = $1';
@@ -59,6 +59,18 @@ begin
   insert into public.recipes (id, household_id, name, meal, mins, items, method, xtags)
     values ('stale-test-r', h, 'Toast', 'snack', 5, '[["brd",1]]', '', '{}');
   assert (select stale from public.plans where household_id = h), 'own recipe insert';
+  execute procedure_reset using h;
+
+  insert into public.ingredients (id, household_id, name, unit, pack, price, aisle) values ('stale-test-pesto', h, 'Pesto', 'g', 190, 2, 4);
+  execute procedure_reset using h;
+  update public.ingredients set tags = '{nuts}' where id = 'stale-test-pesto';
+  assert (select stale from public.plans where household_id = h), 'own ingredient tag change';
+  execute procedure_reset using h;
+
+  -- a data change also bumps the version, so a plan write that started earlier gets a 409
+  v := (select version from public.plans where household_id = h);
+  update public.members set dislikes = 'olives' where household_id = h;
+  assert (select version from public.plans where household_id = h) = v + 1, 'version bumped on data change';
   execute procedure_reset using h;
 
   insert into public.ingredient_overrides (household_id, ingredient_id, price) values (h, 'mlk', 2);

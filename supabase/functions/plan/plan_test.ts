@@ -91,3 +91,41 @@ Deno.test('actions on a household with no plan -> 404 no_plan', () => {
   const r = handle(base(), { action: 'refresh_list', version: 1 });
   assertEquals([r.status, r.body.error], [404, 'no_plan']);
 });
+
+Deno.test('week start uses the UK calendar: late Monday evening in summer time is still that Monday', () => {
+  // 23:30 on Monday 6 July 2026 in London is 22:30 UTC
+  assertEquals(weekStartFor(new Date('2026-07-06T22:30:00Z')), '2026-07-06');
+  // 00:30 on Tuesday 7 July in London is still Monday in UTC
+  assertEquals(weekStartFor(new Date('2026-07-06T23:30:00Z')), '2026-07-13');
+});
+Deno.test('after an allergy is added, other meals can still be swapped and the unsafe slot can be fixed', () => {
+  const d = withPlan(base());
+  const mia = d.members.find((m) => m.name === 'Mia')!;
+  // Give Mia an allergy to something one of her planned dinners contains
+  const tagsOf = (rid: string) => new Set(d.recipes.find((r) => r.id === rid)!.items.flatMap(([i]) => d.ingredients.find((g) => g.id === i)!.tags));
+  const ALL = ['gluten', 'dairy', 'egg', 'fish', 'nuts', 'sesame', 'soy'];
+  const bad = d.plan!.slots.find((x) => x.meal === 'dinner' && x.who.includes(mia.id) && ALL.some((a) => tagsOf(x.r!).has(a)))!;
+  assert(bad, 'test needs a dinner with an allergen');
+  const allergen = ALL.find((a) => tagsOf(bad.r!).has(a))!;
+  const members = d.members.map((m) => (m.id === mia.id ? { ...m, allergies: [allergen] } : m));
+  const d2 = { ...d, members };
+  // Swapping an unrelated breakfast is allowed
+  const other = d.plan!.slots.find((x) => x.meal === 'breakfast' && !x.fixed && x.o.length > 1)!;
+  const alt = other.o.find((o) => o !== other.r)!;
+  assertEquals(handle(d2, { action: 'set_slot', slotId: other.id, recipeId: alt, locked: false, version: 1 }).status, 200);
+  // Fixing the unsafe dinner with a safe recipe is allowed
+  const safe = bad.o.find((o) => !d.recipes.find((r) => r.id === o)!.items.some(([i]) => d.ingredients.find((g) => g.id === i)!.tags.includes(allergen)))!;
+  assertEquals(handle(d2, { action: 'set_slot', slotId: bad.id, recipeId: safe, locked: true, version: 1 }).status, 200);
+  // Clearing it is allowed too
+  assertEquals(handle(d2, { action: 'set_slot', slotId: bad.id, recipeId: null, locked: false, version: 1 }).status, 200);
+});
+Deno.test('set_slot never adds a violation, even through a tampered stored option list', () => {
+  const d = withPlan(base());
+  const mia = d.members.find((m) => m.name === 'Mia')!;
+  const s = d.plan!.slots.find((x) => x.meal === 'dinner' && x.who.includes(mia.id))!;
+  const members = d.members.map((m) => (m.id === mia.id ? { ...m, allergies: ['gluten', 'dairy'] } : m));
+  const plan = { ...d.plan!, slots: d.plan!.slots.map((x) => (x.id === s.id ? { ...x, o: [...x.o, 'd9'] } : x)) };
+  const r = handle({ ...d, members, plan }, { action: 'set_slot', slotId: s.id, recipeId: 'd9', locked: true, version: 1 });
+  assertEquals(r.status, 422);
+  assertEquals(r.write, undefined);
+});

@@ -13,11 +13,16 @@ export function recipeTags(r: Recipe, ings: Map<string, Ingredient>): Set<string
   return t;
 }
 
-export function compatible(r: Recipe, m: Member, ings: Map<string, Ingredient>): boolean {
+/** Safety only: known ingredients, diet and allergies. Dislikes are a preference, not a safety rule. */
+export function safeFor(r: Recipe, m: Member, ings: Map<string, Ingredient>): boolean {
   const t = recipeTags(r, ings);
   if (!t) return false;
   if (m.diet === 'veg' && (t.has('meat') || t.has('fish'))) return false;
-  if (m.allergies.some((a) => t.has(a))) return false;
+  return !m.allergies.some((a) => t.has(a));
+}
+
+export function compatible(r: Recipe, m: Member, ings: Map<string, Ingredient>): boolean {
+  if (!safeFor(r, m, ings)) return false;
   const words = m.dislikes.split(',').map((w) => w.trim().toLowerCase()).filter(Boolean);
   if (words.length) {
     const hay = (r.name + ' ' + r.items.map(([i]) => ings.get(i)?.name || '').join(' ')).toLowerCase();

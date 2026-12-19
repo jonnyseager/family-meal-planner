@@ -51,3 +51,15 @@ Deno.test('new slots start with empty options and no recipe', () => {
   const s = build(fam.members, fam.hh).filter((x) => !x.fixed);
   assert(s.every((x) => x.r === null && x.o.length === 0 && !x.locked));
 });
+
+Deno.test('a fixed item is kept even when its name matches a dislike (the person chose it)', () => {
+  const { ingredients, recipes } = seed();
+  const ings = new Map(ingredients.map((g) => [g.id, g]));
+  const RM = new Map(recipes.map((r) => [r.id, r]));
+  const { members, hh } = sampleFamily();
+  const b1 = RM.get('b1')!;
+  const leo = members.find((m) => m.name === 'Leo')!;
+  leo.dislikes = b1.name.split(' ')[0].toLowerCase();
+  const sl = buildSlots(members, RM, ings, hh);
+  assert(sl.some((s) => s.fixed && s.who[0] === leo.id && s.r === 'b1'));
+});

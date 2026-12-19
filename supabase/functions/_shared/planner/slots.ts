@@ -1,13 +1,13 @@
-import { AGE_MULT, compatible, options } from './tags.ts';
+import { AGE_MULT, options, safeFor } from './tags.ts';
 import { type Household, type Ingredient, MEALS, type Member, type Recipe, type Slot } from './types.ts';
 
-/** Port of the concept's buildSlots. A fixed item is honoured only when it is safe for that person. */
+/** Port of the concept's buildSlots. A fixed item is honoured only when it is safe for that person (dislikes don't count: they chose it). */
 export function buildSlots(members: Member[], recipes: Map<string, Recipe>, ings: Map<string, Ingredient>, hh: Household): Slot[] {
   const sl: Slot[] = [];
   const all = [...recipes.values()];
   const safeFixed = (m: Member, key: keyof Member['fixed']) => {
     const r = m.fixed[key] ? recipes.get(m.fixed[key]) : undefined;
-    return r && compatible(r, m, ings) ? r.id : null;
+    return r && safeFor(r, m, ings) ? r.id : null;
   };
   const slot = (id: string, d: number, meal: Slot['meal'], who: string[], r: string | null = null, fixed = false): Slot =>
     ({ id, d, meal, who, p: 0, r, locked: fixed, fixed, o: [] });

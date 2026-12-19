@@ -26,7 +26,12 @@ Deno.serve(async (req) => {
   if (e0) return json({ error: 'no_auth' }, 401);
   if (!hid) return json({ error: 'no_household' }, 404);
 
-  const [hhQ, memQ, recQ, ingQ, ovQ, pickQ, hidQ, planQ, catQ] = await Promise.all([
+  // Read the plan first. Any change to the data below after this point bumps the plan's version (stale trigger),
+  // so the version-checked write further down fails with 409 instead of saving a plan built on old allergy data.
+  const planQ = await user.from('plans').select('week_start, slots, list, stale, version').maybeSingle();
+  if (planQ.error) return json({ error: 'load_failed', detail: planQ.error.message }, 500);
+
+  const [hhQ, memQ, recQ, ingQ, ovQ, pickQ, hidQ, catQ] = await Promise.all([
     user.from('households').select('together, splits, budget, shop').eq('id', hid).single(),
     user.from('members').select('id, name, age, diet, allergies, dislikes, sched, fixed').order('position'),
     user.from('recipes').select('id, name, meal, mins, items, method, xtags'),
@@ -34,10 +39,9 @@ Deno.serve(async (req) => {
     user.from('ingredient_overrides').select('ingredient_id, pack, price'),
     user.from('product_picks').select('ingredient_id, product_key'),
     user.from('hidden_recipes').select('recipe_id'),
-    user.from('plans').select('week_start, slots, list, stale, version').maybeSingle(),
     user.rpc('catalog'),
   ]);
-  const failed = [hhQ, memQ, recQ, ingQ, ovQ, pickQ, hidQ, planQ].find((q) => q.error);
+  const failed = [hhQ, memQ, recQ, ingQ, ovQ, pickQ, hidQ].find((q) => q.error);
   if (failed) return json({ error: 'load_failed', detail: failed.error!.message }, 500);
 
   const hh = hhQ.data!;
@@ -67,6 +71,11 @@ Deno.serve(async (req) => {
   if (!w.data?.length) {
     const { data: cur } = await user.from('plans').select('week_start, slots, list, stale, version').maybeSingle();
     return json({ error: 'version_conflict', plan: toPlan(cur) }, 409);
+  }
+  if (body.action === 'generate') {
+    // A new plan means a new shopping trip: clear last week's ticks.
+    const l = await admin.from('list_state').delete().eq('household_id', hid);
+    if (l.error) return json({ error: 'write_failed', detail: l.error.message }, 500);
   }
   if (splits) {
     const s = await admin.from('households').update({ splits }).eq('id', hid);
