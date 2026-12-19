@@ -71,11 +71,11 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
   set local role authenticated;
   code2 := create_invite();
-  assert (select count(*) from household_invites where household_id = ha and used_at is null) = 1, 'one live invite per household';
   -- apps can't write splits directly (only the plan function can)
   begin update households set splits = '{"x":true}' where id = ha; ok := false; exception when others then ok := true; end;
   assert ok, 'direct splits write refused';
   reset role;
+  assert (select count(*) from household_invites where household_id = ha and used_at is null) = 1, 'one live invite per household';
   update household_invites set expires_at = now() - interval '1 minute' where household_invites.code = code2;
   perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
   set local role authenticated;
@@ -99,8 +99,8 @@ begin
   assert not exists (select 1 from households where id = ha), 'household deleted after last adult leaves';
   assert not exists (select 1 from members where household_id = ha), 'members deleted with household';
 
-  -- unknown allergen tags are refused
-  begin insert into ingredients (id, household_id, name, unit, pack, price, aisle, tags) values ('zz_bad', ha, 'x', '', 1, 1, 0, '{peanut}'); ok := false;
+  -- unknown allergen tags are refused (as the owner role, so only the tag check can fail)
+  begin insert into ingredients (id, household_id, name, unit, pack, price, aisle, tags) values ('zz_bad', null, 'x', '', 1, 1, 0, '{peanut}'); ok := false;
   exception when others then ok := true; end;
   assert ok, 'unknown tag refused';
   -- the concept web build's catalog() still works
