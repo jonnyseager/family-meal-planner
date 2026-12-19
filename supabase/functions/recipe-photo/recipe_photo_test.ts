@@ -70,3 +70,32 @@ Deno.test("approve sets image_path only for an uploaded path under pending/<id>-
 Deno.test("unknown action returns 400", async () => {
   assertEquals((await call(fake().deps, { action: "delete", recipe_id: "b1" })).status, 400);
 });
+
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1]);
+const upB64 = (id: string, data: string) => ({ action: "upload", recipe_id: id, image_b64: data });
+
+Deno.test("image_b64 upload sniffs the type from the bytes", async () => {
+  const { deps, store } = fake();
+  assertEquals(await (await call(deps, upB64("b1", b64(JPEG)))).json(), { path: "pending/b1-1.jpg" });
+  assertEquals(await (await call(deps, upB64("b1", b64(PNG)))).json(), { path: "pending/b1-2.png" });
+  assertEquals(await (await call(deps, upB64("b1", b64(WEBP)))).json(), { path: "pending/b1-3.webp" });
+  assertEquals(store.get("pending/b1-1.jpg"), JPEG);
+});
+
+Deno.test("image_b64 that is not an image returns 415, bad base64 returns 400", async () => {
+  assertEquals((await call(fake().deps, upB64("b1", b64(new TextEncoder().encode("<html>"))))).status, 415);
+  assertEquals((await call(fake().deps, upB64("b1", "!!not base64!!"))).status, 400);
+});
+
+Deno.test("image_b64 over 8 MB returns 413", async () => {
+  const big = new Uint8Array(MAX_BYTES + 1); big.set(JPEG);
+  let s = ""; for (let i = 0; i < big.length; i += 0x8000) s += String.fromCharCode(...big.subarray(i, i + 0x8000));
+  assertEquals((await call(fake().deps, upB64("b1", btoa(s)))).status, 413);
+});
+
+Deno.test("image_b64 is refused for a household recipe", async () => {
+  assertEquals((await call(fake().deps, upB64("own1", b64(JPEG)))).status, 403);
+});

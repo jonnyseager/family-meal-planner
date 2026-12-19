@@ -1,5 +1,5 @@
 // POST /functions/v1/recipe-photo, header x-admin-key.
-//   { action: "upload", recipe_id, source_url }  -> { path: "pending/<id>-<n>.<ext>" }
+//   { action: "upload", recipe_id, source_url | image_b64 } -> { path: "pending/<id>-<n>.<ext>" }
 //   { action: "approve", recipe_id, path }       -> { image_path }
 // Deployed with verify_jwt off: the admin key (sha256 in admin_keys) is the guard.
 import { createClient } from "jsr:@supabase/supabase-js@2";
