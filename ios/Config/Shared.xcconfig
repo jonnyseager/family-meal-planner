@@ -1,0 +1,2 @@
+// Shared build settings. Team.xcconfig is untracked and holds DEVELOPMENT_TEAM.
+#include? "Team.xcconfig"

@@ -1,0 +1,4 @@
+// Debug builds use the ios-dev Supabase branch only. Never production.
+#include "Shared.xcconfig"
+SUPABASE_URL = https:/$()/pampszandpdnxmcklwul.supabase.co
+SUPABASE_KEY = sb_publishable_lcD0a-r8jpdNEEVyZU5Hog_Ua1bX2Qj

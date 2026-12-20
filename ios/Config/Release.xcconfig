@@ -1,0 +1,4 @@
+// Release builds use production. Publishable keys are public by design.
+#include "Shared.xcconfig"
+SUPABASE_URL = https:/$()/bzgjdldjfyrcyeudonvs.supabase.co
+SUPABASE_KEY = sb_publishable_qkDSfbinidsPxFCZQ4KM_g_Y07BdsWG
