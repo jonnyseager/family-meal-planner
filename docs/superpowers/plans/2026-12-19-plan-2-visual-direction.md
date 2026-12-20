@@ -209,3 +209,11 @@ git add supabase/ design/photos/ && git commit -m "Plan 2: recipe-photo function
 ```bash
 git add design/ docs/superpowers/specs/ && git commit -m "Plan 2: approved mockups and design tokens"
 ```
+
+## Amendment, 20 Dec 2026: photos paused
+
+- Generation route changed from the Gemini app via Drive to the Gemini API from this environment (key held as a network secret for generativelanguage.googleapis.com). `recipe-photo` v2 takes `image_b64` (type sniffed from the bytes), deployed to production.
+- The key's Google project is on the free tier, which allows 0 image generations. Jonny chose to pause the photo set rather than turn on billing. Nothing was spent.
+- Done so far: style B chosen; b1, l1, d1, d2 exist as `pending/<id>-2.jpg`. 40 remaining prompts are in `design/photos/prompts.md`; the generator script is to be added to `design/photos/` when photos resume.
+- Task 4 (sister review page) waits for the photo set. Tasks 5 and 6 can use the four style B photos plus placeholders.
+- The Plan 2 admin key row in `admin_keys` stays until photos are finished.
