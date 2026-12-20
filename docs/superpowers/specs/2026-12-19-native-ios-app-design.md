@@ -112,6 +112,12 @@ Constraint from Jonny: "phenomenal visuals" with the concept's ideas kept. My pr
   - landscape and Stage Manager supported
 - Accessibility: Dynamic Type, VoiceOver labels, contrast checks in light and dark mode, and Reduce Motion respected. Brand colours are tuned for dark mode, not just inverted.
 
+**Approved 20 Dec 2026:**
+- Photo style B: an overhead flat lay on a soft linen cloth, with terracotta or deep green ceramics and bright, even light. The style sentence is in `design/photos/style.md`. The set is paused at 4 of 44 (see the Plan 2 amendment).
+- Direction A, "Calm": photos in rounded cards on Soft Linen, Rubik headings, and a floating glass tab bar (a glass sidebar on iPad).
+- Colours, type, radii and spacing are in `design/tokens.json`. `design/check-contrast.ts` checks every pair in light and dark mode.
+- Mockups: `design/mockups/` and the canvas "Meal planner: mockups".
+
 Before building screens: high-fidelity mockups of Week, Shop and a recipe on iPhone and iPad, published as private Claude artifacts for Jonny (and his sister) to react to. Screens get built once the direction is approved.
 
 ## 7. Screens (v1)
