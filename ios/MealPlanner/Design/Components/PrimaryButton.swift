@@ -1,15 +1,23 @@
 import SwiftUI
 
-/// The one main action on a screen.
+/// The one main action on a screen. Outlined, the other choice beside it.
 struct PrimaryButton: View {
     private let title: String
+    private let isOutlined: Bool
     private let isEnabled: Bool
     private let progressLabel: String?
     private let action: () -> Void
 
     /// `progressLabel` is set while the action is being waited for, and is what VoiceOver then says.
-    init(_ title: String, isEnabled: Bool = true, progressLabel: String? = nil, action: @escaping () -> Void) {
+    init(
+        _ title: String,
+        isOutlined: Bool = false,
+        isEnabled: Bool = true,
+        progressLabel: String? = nil,
+        action: @escaping () -> Void
+    ) {
         self.title = title
+        self.isOutlined = isOutlined
         self.isEnabled = isEnabled
         self.progressLabel = progressLabel
         self.action = action
@@ -25,13 +33,24 @@ struct PrimaryButton: View {
                 .padding(.vertical, Space.m)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .showingProgress(progressLabel != nil)
-                .foregroundStyle(isEnabled ? Palette.onBrand : Palette.mute)
-                .background(isEnabled ? Palette.brand : Palette.soft, in: .rect(cornerRadius: Radius.card))
+                .foregroundStyle(isEnabled ? (isOutlined ? Palette.brand : Palette.onBrand) : Palette.mute)
+                .background(fill, in: .rect(cornerRadius: Radius.card))
+                .overlay {
+                    if isOutlined {
+                        RoundedRectangle(cornerRadius: Radius.card)
+                            .strokeBorder(isEnabled ? Palette.brand : Palette.mute, lineWidth: 1.5)
+                    }
+                }
                 .contentShape(.rect(cornerRadius: Radius.card))
         }
         .buttonStyle(PressStyle())
         .disabled(!isEnabled)
         .accessibilityLabel(progressLabel ?? title)
+    }
+
+    private var fill: Color {
+        if isOutlined { return .clear }
+        return isEnabled ? Palette.brand : Palette.soft
     }
 }
 
@@ -60,6 +79,7 @@ private struct PressStyle: ButtonStyle {
     PreviewPair {
         PrimaryButton("Plan my week") {}
         PrimaryButton("Plan my week", isEnabled: false) {}
+        PrimaryButton("Join with a code", isOutlined: true) {}
     }
 }
 #endif

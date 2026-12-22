@@ -53,15 +53,36 @@ final class HouseholdTests: XCTestCase {
         let back = app.buttons["Back"]
         let code = app.textFields["Invite code"]
         XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Ask them for the 6-character code from their Family tab."].exists)
         capture("\(name)-join-empty", app: app, top: title, downTo: back)
 
+        // Each query is scoped: with a keyboard up, its Join key answers to "Join" as well.
+        let join = app.scrollViews.buttons["Join"]
         reveal(code, in: app)
         code.tap()
-        code.typeText("O0O0O0\n")
-        let refused = app.staticTexts["That code doesn't work. Check it, or ask for a new one."]
+        code.typeText("O0O0O0")
+        waitForKeyboard(in: app)
+        add(screenshot(named: "\(name)-join-keyboard-01"))
+        // The keyboard's own key, as a finger does. See `tapKeys` in SignInTests.
+        app.keyboards.buttons["Join:"].tap()
+        let refused = app.staticTexts["That code doesn't work. Check it, or ask for a new one."].firstMatch
         XCTAssertTrue(refused.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The keyboard hides the error")
         capture("\(name)-join-error", app: app, top: title, downTo: back)
+
+        // The message is in view with the keyboard up, and editing the code takes it away.
+        reveal(code, in: app)
+        code.tap()
+        waitForKeyboard(in: app)
+        if contentSize == nil {
+            assertAboveKeyboard(refused, in: app)
+        } else {
+            bringOnScreen(refused, in: app)
+        }
+        add(screenshot(named: "\(name)-join-error-keyboard-01"))
+        app.keyboards.keys["delete"].tap()
+        XCTAssertTrue(refused.waitForNonExistence(timeout: 5), "The message stayed")
+        XCTAssertEqual(code.value as? String, "O0O0O")
 
         reveal(back, in: app)
         back.tap()
@@ -73,7 +94,6 @@ final class HouseholdTests: XCTestCase {
         XCTAssertEqual(code.value as? String, "K7M2PQ")
         capture("\(name)-join-prefilled", app: app, top: title, downTo: back)
 
-        let join = app.buttons["Join"]
         reveal(join, in: app)
         join.tap()
         let question = app.staticTexts["Which of these is you?"]

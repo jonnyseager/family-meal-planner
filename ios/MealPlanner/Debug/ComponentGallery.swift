@@ -71,6 +71,7 @@ struct ComponentGallery: View {
                 StepDots(count: 5, current: 2)
                     .frame(maxWidth: .infinity)
                 PrimaryButton("Plan my week") {}
+                PrimaryButton("Join with a code", isOutlined: true) {}
                 PrimaryButton("Plan my week", isEnabled: false) {}
                 Text("End of gallery")
                     .font(.captionText)

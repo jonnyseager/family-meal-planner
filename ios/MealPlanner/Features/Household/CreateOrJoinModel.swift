@@ -10,7 +10,12 @@ final class CreateOrJoinModel {
         case loading = "Loading your household"
     }
 
-    var code = ""
+    var code = "" {
+        // Editing a refused code takes its message away. The field may write the same text again.
+        didSet {
+            if code != oldValue, isCodeWrong { error = nil }
+        }
+    }
     /// Whether the join screen is showing.
     private(set) var isJoining = false
     /// The server has put this adult in a household. Creating or joining again would be refused,
@@ -20,6 +25,9 @@ final class CreateOrJoinModel {
     private(set) var progress: Progress?
 
     var isBusy: Bool { progress != nil }
+    /// The code on screen has been refused, or is too short to be one. Not so when the try
+    /// failed for another reason.
+    var isCodeWrong: Bool { error == ServiceError.codeDoesNotWork.message }
     /// What VoiceOver is told after create, join or retry: the refusal, or why the household
     /// that was made or joined could not be read.
     var announcement: String? { error ?? (isIn ? app.loadError : nil) }

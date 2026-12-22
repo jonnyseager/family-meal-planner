@@ -6,27 +6,36 @@ struct JoinCodeView: View {
     @FocusState private var isTypingCode: Bool
 
     var body: some View {
-        ScreenTitle("Join with a code")
+        TableScreen(error: model.error) {
+            VStack(alignment: .leading, spacing: Space.s) {
+                ScreenTitle("Join with a code")
+                Text("Ask them for the 6-character code from their Family tab.")
+                    .font(.bodyText)
+                    .foregroundStyle(Palette.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.bottom, Space.s)
 
-        FieldCard("Invite code", text: $model.code, label: "Invite code", isFocused: $isTypingCode)
-            .textInputAutocapitalization(.characters)
-            .autocorrectionDisabled()
-            .submitLabel(.join)
-            .onSubmit(join)
+            CodeField(
+                .invite, text: $model.code, label: "Invite code",
+                isWrong: model.isCodeWrong, isFocused: $isTypingCode, onSubmit: join
+            )
             .disabled(model.isBusy)
 
-        PrimaryButton(
-            "Join",
-            isEnabled: !model.isBusy,
-            progressLabel: model.progress?.rawValue,
-            action: join
-        )
+            ErrorNote(model.error)
 
-        ErrorNote(model.error)
+            PrimaryButton(
+                "Join",
+                isEnabled: !model.isBusy,
+                progressLabel: model.progress?.rawValue,
+                action: join
+            )
 
-        TextLink("Back", isEnabled: !model.isBusy) {
-            model.showChoices()
+            TextLink("Back", isEnabled: !model.isBusy) {
+                model.showChoices()
+            }
         }
+        .tableScene(isTypingCode ? .join : .codeResting)
     }
 
     private func join() {

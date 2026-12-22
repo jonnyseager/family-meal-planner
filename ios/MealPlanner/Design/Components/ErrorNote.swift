@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What went wrong, under the button that was pressed. Nothing when all is well.
+/// What went wrong, placed by each screen near what was being done. Nothing when all is well.
 struct ErrorNote: View {
     /// What a `TableScreen` scrolls to.
     static let scrollID = "errorNote"

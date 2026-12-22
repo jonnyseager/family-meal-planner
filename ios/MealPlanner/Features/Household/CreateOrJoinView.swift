@@ -11,7 +11,8 @@ struct CreateOrJoinView: View {
     }
 
     var body: some View {
-        CentredScreen {
+        // One container for all three screens, so that a link is watched for whichever is showing.
+        ZStack {
             // Not while the first read is still out: the form stays, with its button waiting.
             if model.isIn && model.progress != .creating && model.progress != .joining {
                 notLoaded
@@ -26,51 +27,56 @@ struct CreateOrJoinView: View {
         .onChange(of: model.isBusy) { model.takePendingCode() }
     }
 
-    @ViewBuilder
     private var choices: some View {
-        ScreenTitle("Set up your household")
+        TableScreen(error: model.error) {
+            ScreenTitle("Set up your household")
+                .padding(.bottom, Space.s)
 
-        PrimaryButton(
-            "Start a new household",
-            isEnabled: !model.isBusy,
-            progressLabel: model.progress?.rawValue
-        ) {
-            Task {
-                await model.create()
-                announce(model.announcement)
+            PrimaryButton(
+                "Start a new household",
+                isEnabled: !model.isBusy,
+                progressLabel: model.progress?.rawValue
+            ) {
+                Task {
+                    await model.create()
+                    announce(model.announcement)
+                }
             }
+
+            ErrorNote(model.error)
+
+            PrimaryButton("Join with a code", isOutlined: true, isEnabled: !model.isBusy) {
+                model.showJoin()
+            }
+
+            Text("Joining someone? Ask them for the 6-character code from their Family tab.")
+                .font(.calloutText)
+                .foregroundStyle(Palette.mute)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
         }
-
-        ErrorNote(model.error)
-
-        TextLink("Join with a code", isEnabled: !model.isBusy) {
-            model.showJoin()
-        }
-
-        Text("Joining someone? Ask them for the 6-character code from their Family tab.")
-            .font(.calloutText)
-            .foregroundStyle(Palette.mute)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
+        .tableScene(.start)
     }
 
     /// The household was made or joined, but could not be read.
-    @ViewBuilder
     private var notLoaded: some View {
-        ScreenTitle(app.joinedThisSession ? "You've joined" : "Your household is ready")
+        TableScreen(error: app.loadError) {
+            ScreenTitle(app.joinedThisSession ? "You've joined" : "Your household is ready")
 
-        ErrorNote(app.loadError)
+            ErrorNote(app.loadError)
 
-        PrimaryButton(
-            "Try again",
-            isEnabled: !model.isBusy,
-            progressLabel: model.progress?.rawValue
-        ) {
-            Task {
-                await model.retry()
-                announce(model.announcement)
+            PrimaryButton(
+                "Try again",
+                isEnabled: !model.isBusy,
+                progressLabel: model.progress?.rawValue
+            ) {
+                Task {
+                    await model.retry()
+                    announce(model.announcement)
+                }
             }
         }
+        .tableScene(.signIn)
     }
 }

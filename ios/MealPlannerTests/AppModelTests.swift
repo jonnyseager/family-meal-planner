@@ -292,6 +292,7 @@ struct AppModelTests {
         model.code = "O0O0O0"
         await model.join()
         #expect(model.error == ServiceError.codeDoesNotWork.message)
+        #expect(model.isCodeWrong)
         #expect(await households.calls == [.current])
     }
 
@@ -306,6 +307,47 @@ struct AppModelTests {
         #expect(!model.isIn)
         #expect(!app.joinedThisSession)
         #expect(await households.calls.last == .join("K7M2PQ"))
+    }
+
+    @Test func editingARefusedCodeTakesTheRefusalAway() async {
+        let model = await needsHousehold()
+        await households.fail(action: ServiceError.codeDoesNotWork)
+        model.showJoin()
+        model.code = "K7M2PQ"
+        await model.join()
+        #expect(model.isCodeWrong)
+        // The field may write the same text again.
+        model.code = "K7M2PQ"
+        #expect(model.isCodeWrong)
+        model.code = "K7M2P"
+        #expect(!model.isCodeWrong)
+        #expect(model.error == nil)
+    }
+
+    @Test(arguments: [ServiceError.tooManyAttempts, .offline])
+    func aRefusalThatIsNotAboutTheCodeStaysAsItIsEdited(failure: ServiceError) async {
+        let model = await needsHousehold()
+        await households.fail(action: failure)
+        model.code = "K7M2PQ"
+        await model.join()
+        #expect(!model.isCodeWrong)
+        model.code = "K7M2P"
+        #expect(model.error == failure.message)
+    }
+
+    // The link's code may be the very one that was just refused.
+    @Test(arguments: ["ABCDEF", "K7M2PQ"])
+    func aCodeFromALinkClearsAnOldRefusal(refused: String) async {
+        let model = await needsHousehold()
+        await households.fail(action: ServiceError.codeDoesNotWork)
+        model.showJoin()
+        model.code = refused
+        await model.join()
+        app.handle(url: link)
+        model.takePendingCode()
+        #expect(model.code == "K7M2PQ")
+        #expect(model.error == nil)
+        #expect(!model.isCodeWrong)
     }
 
     @Test func joiningGoesToWhichIsYou() async {
