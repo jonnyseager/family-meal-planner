@@ -5,7 +5,20 @@ import SwiftUI
 final class Table {
     var scene = TableScene.loading
     /// Where words lie straight on the cloth, in the window. No plate goes under them.
-    var words: CGRect?
+    private(set) var words: CGRect?
+    /// The view that last said where they are.
+    @ObservationIgnored private var wordsOwner: UUID?
+
+    func report(words: CGRect, from owner: UUID) {
+        self.words = words
+        wordsOwner = owner
+    }
+
+    /// Does nothing if another view has reported since: the one going can outlast the one coming.
+    func withdrawWords(from owner: UUID) {
+        guard wordsOwner == owner else { return }
+        words = nil
+    }
 }
 
 extension View {
@@ -34,10 +47,11 @@ private struct SetsTableScene: ViewModifier {
 
 private struct ReportsWords: ViewModifier {
     @Environment(Table.self) private var table: Table?
+    @State private var id = UUID()
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { table?.words = $0 }
-            .onDisappear { table?.words = nil }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { table?.report(words: $0, from: id) }
+            .onDisappear { table?.withdrawWords(from: id) }
     }
 }

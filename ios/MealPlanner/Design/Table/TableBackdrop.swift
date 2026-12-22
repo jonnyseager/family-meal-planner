@@ -13,12 +13,9 @@ struct TableBackdrop: View {
                 let plates = TableLayout.plates(for: table.scene, in: screen.size, clearOf: table.words)
                 ZStack(alignment: .topLeading) {
                     cloth(screen.size)
-                    ForEach(plates.map { Placed(plate: $0, staysPut: reduceMotion) }) { placed in
-                        dish(placed.plate)
-                    }
+                    dishes(plates, in: screen.size)
                     clockFade(height: safe.safeAreaInsets.top + 16)
                 }
-                .animation(Motion.spring(reduceMotion), value: plates)
             }
             .ignoresSafeArea()
         }
@@ -26,7 +23,9 @@ struct TableBackdrop: View {
         .allowsHitTesting(false)
     }
 
-    /// Never narrower than the widest window, so that it does not rescale as one changes shape.
+    /// Drawn at least 1240 points wide, so that a narrower window does not rescale it as it changes
+    /// shape. The picture is 2383 x 1728, so at that width it is 899 points tall, and a taller or
+    /// wider window does scale it up.
     private func cloth(_ size: CGSize) -> some View {
         Image(decorative: "Cloth")
             .resizable()
@@ -34,6 +33,20 @@ struct TableBackdrop: View {
             .frame(width: max(size.width, 1240), height: size.height, alignment: .topLeading)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .clipped()
+    }
+
+    /// Animated as the arrangement changes, not as the window does: then they go straight there.
+    private func dishes(_ plates: [Plate], in size: CGSize) -> some View {
+        // With Reduce Motion a plate laid for another screen is another view, so it fades in where
+        // it lies instead of travelling. Behind a card it is the same for every screen.
+        let laidFor = TableLayout.isCard(width: size.width) ? "card" : "\(table.scene)"
+        return ZStack(alignment: .topLeading) {
+            ForEach(plates.map { Placed(plate: $0, laidFor: reduceMotion ? laidFor : nil) }) { placed in
+                dish(placed.plate)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .animation(Motion.spring(reduceMotion), value: Arrangement(scene: table.scene, dishes: plates.map(\.dish)))
     }
 
     private func dish(_ plate: Plate) -> some View {
@@ -58,13 +71,19 @@ struct TableBackdrop: View {
     }
 }
 
-/// A plate as the screen sees it: the same one moved, or with Reduce Motion a different one.
+/// What is on the table, whatever size it is.
+private struct Arrangement: Equatable {
+    let scene: TableScene
+    let dishes: [Dish]
+}
+
+/// A plate as the screen sees it: the same one moved, or a different one when `laidFor` differs.
 private struct Placed: Identifiable {
     let id: String
     let plate: Plate
 
-    init(plate: Plate, staysPut: Bool) {
+    init(plate: Plate, laidFor: String?) {
         self.plate = plate
-        id = staysPut ? "\(plate.dish) \(plate.centre) \(plate.diameter)" : plate.dish.rawValue
+        id = "\(plate.dish) \(laidFor ?? "")"
     }
 }

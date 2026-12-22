@@ -31,7 +31,6 @@ struct TableScreen<Content: View>: View {
                         .padding(.bottom, isCard ? Space.xl : 0)
                         .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: isCard ? .center : .bottom)
                 }
-                .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
                 // Cut off under the clock, but not above the home indicator.
                 .scrollClipDisabled()
