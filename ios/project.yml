@@ -35,6 +35,8 @@ targets:
         CFBundleDisplayName: Meal Planner
         SupabaseURL: $(SUPABASE_URL)
         SupabaseKey: $(SUPABASE_KEY)
+        UIAppFonts:
+          - "Rubik[wght].ttf"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
