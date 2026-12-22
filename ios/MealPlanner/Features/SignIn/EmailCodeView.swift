@@ -6,11 +6,17 @@ struct EmailCodeView: View {
     @FocusState private var isTypingCode: Bool
 
     var body: some View {
-        sentTo
+        TableScreen(error: model.error) {
+            VStack(alignment: .leading, spacing: Space.s) {
+                ScreenTitle("Check your email")
+                sentTo
+            }
+            .padding(.bottom, Space.s)
 
-        FieldCard("Code", text: $model.code, label: "6-digit code", isFocused: $isTypingCode)
-            .textContentType(.oneTimeCode)
-            .keyboardType(.numberPad)
+            CodeField(
+                .email, text: $model.code, label: "6-digit code",
+                isWrong: model.isCodeWrong, isFocused: $isTypingCode
+            )
             .onChange(of: model.code) {
                 Task {
                     if await model.codeChanged(whenStarted: checkStarted) {
@@ -19,39 +25,57 @@ struct EmailCodeView: View {
                 }
             }
 
-        PrimaryButton(
-            "Sign in",
-            isEnabled: !model.isBusy,
-            progressLabel: model.progress == .checkingCode ? model.progress?.rawValue : nil
-        ) {
-            // The number pad has no key to close it, and would hide an error.
-            isTypingCode = false
-            Task {
-                await model.verify(whenStarted: checkStarted)
-                announce(model.error)
-            }
-        }
+            ErrorNote(model.error)
 
-        ErrorNote(model.error)
-
-        if let notice = model.notice {
-            SoftNote(notice, systemImage: "envelope")
-        }
-
-        VStack(spacing: 0) {
-            TextLink(
-                "Send a new code",
+            PrimaryButton(
+                "Sign in",
                 isEnabled: !model.isBusy,
-                progressLabel: model.progress == .sendingNewCode ? model.progress?.rawValue : nil
+                progressLabel: model.progress == .checkingCode ? model.progress?.rawValue : nil
             ) {
+                // The number pad has no key to close it, and would hide an error.
+                isTypingCode = false
                 Task {
-                    await model.sendCode()
-                    announce(model.error ?? model.notice)
+                    await model.verify(whenStarted: checkStarted)
+                    announce(model.error)
                 }
             }
-            TextLink("Use a different email", isEnabled: !model.isBusy) {
-                model.useDifferentEmail()
+
+            if let notice = model.notice {
+                SoftNote(notice, systemImage: "envelope")
             }
+
+            // Side by side, or one above the other when they don't fit.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.l) {
+                    newCodeLink.fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    differentEmailLink.fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(spacing: 0) {
+                    newCodeLink
+                    differentEmailLink
+                }
+            }
+        }
+        .tableScene(isTypingCode ? .emailCode : .codeResting)
+    }
+
+    private var newCodeLink: some View {
+        TextLink(
+            "Send a new code",
+            isEnabled: !model.isBusy,
+            progressLabel: model.progress == .sendingNewCode ? model.progress?.rawValue : nil
+        ) {
+            Task {
+                await model.sendCode()
+                announce(model.error ?? model.notice)
+            }
+        }
+    }
+
+    private var differentEmailLink: some View {
+        TextLink("Use a different email", isEnabled: !model.isBusy) {
+            model.useDifferentEmail()
         }
     }
 
@@ -74,7 +98,7 @@ struct EmailCodeView: View {
             }
         }
         .font(.bodyText)
-        .foregroundStyle(Palette.ink)
+        .foregroundStyle(Palette.mute)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)

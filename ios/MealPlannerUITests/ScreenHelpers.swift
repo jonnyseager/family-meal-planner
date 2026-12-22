@@ -77,14 +77,41 @@ extension XCTestCase {
         return (CGFloat(rgba[0]) + CGFloat(rgba[1]) + CGFloat(rgba[2])) / (3 * 255)
     }
 
+    /// Waits for the keyboard to be up and still. It exists from before it slides in, while it
+    /// is still below the screen.
+    @MainActor
+    func waitForKeyboard(in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "No keyboard is up")
+        let deadline = Date.now.addingTimeInterval(20)
+        while keyboard.frame.maxY > app.frame.maxY, Date.now < deadline {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertLessThanOrEqual(waitUntilStill(keyboard).maxY, app.frame.maxY, "The keyboard did not arrive")
+    }
+
     /// The element is on screen, clear of the keyboard. By frames: an `ErrorNote` never counts
     /// as hittable, even in plain view, so `reveal` is no use on one either.
     @MainActor
     func assertAboveKeyboard(_ element: XCUIElement, in app: XCUIApplication) {
-        let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.exists, "No keyboard is up")
-        XCTAssertGreaterThanOrEqual(element.frame.minY, 0, "\(element) is off the top of the screen")
-        XCTAssertLessThanOrEqual(element.frame.maxY, keyboard.frame.minY, "\(element) is behind the keyboard")
+        waitForKeyboard(in: app)
+        var top = app.keyboards.firstMatch.frame.minY
+        // The bar of suggestions sits above the keys, and is not part of the keyboard's frame.
+        let bar = app.otherElements["SystemInputAssistantView"].firstMatch
+        if bar.exists, bar.frame.height > 0 { top = min(top, bar.frame.minY) }
+        let frame = waitUntilStill(element)
+        XCTAssertGreaterThanOrEqual(frame.minY, 0, "\(element) is off the top of the screen")
+        XCTAssertLessThanOrEqual(frame.maxY, top, "\(element) is behind the keyboard")
+    }
+
+    /// Scrolls until the whole element is on screen. By frames, for what is never hittable.
+    @MainActor
+    func bringOnScreen(_ element: XCUIElement, in app: XCUIApplication) {
+        let screen = app.frame
+        for _ in 0..<8 where !screen.contains(element.frame) {
+            drag(app, up: element.frame.maxY > screen.maxY)
+        }
+        XCTAssertTrue(screen.contains(element.frame), "\(element) is not on screen")
     }
 
     /// Scrolls until the element can be tapped. Drags stay above where a keyboard would be.

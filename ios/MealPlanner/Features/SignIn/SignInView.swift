@@ -13,20 +13,21 @@ struct SignInView: View {
     }
 
     var body: some View {
-        CentredScreen {
-            header
-            if model.stage == .start {
+        if model.stage == .start {
+            TableScreen(error: model.error) {
+                header
                 start
-            } else {
-                EmailCodeView(model: model)
+                Text("We only use your email to sign you in.")
+                    .font(.captionText)
+                    .foregroundStyle(Palette.mute)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("smallPrint")
             }
-            Text("We only use your email to sign you in.")
-                .font(.captionText)
-                .foregroundStyle(Palette.mute)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("smallPrint")
+            .tableScene(.signIn)
+        } else {
+            EmailCodeView(model: model)
         }
     }
 
@@ -65,6 +66,9 @@ struct SignInView: View {
             .onSubmit(sendCode)
             .disabled(model.isBusy)
 
+        // Above the button, so that a keyboard does not hide it.
+        ErrorNote(model.error)
+
         PrimaryButton(
             "Email me a code",
             isEnabled: !model.isBusy,
@@ -76,8 +80,6 @@ struct SignInView: View {
                 sendCode()
             }
         )
-
-        ErrorNote(model.error)
     }
 
     private var appleButton: some View {
@@ -101,7 +103,7 @@ struct SignInView: View {
 
     private var rule: some View {
         Rectangle()
-            .fill(Palette.line)
+            .fill(Palette.track)
             .frame(height: 1)
             .accessibilityHidden(true)
     }

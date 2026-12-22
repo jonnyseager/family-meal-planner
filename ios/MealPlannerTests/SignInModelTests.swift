@@ -141,6 +141,31 @@ struct SignInModelTests {
         #expect(model.email == "a@b.co")
     }
 
+    // MARK: The refused code
+
+    @Test func editingARefusedCodeClearsTheMessage() async {
+        let model = await sentModel()
+        #expect(!model.isCodeWrong)
+        await auth.fail(with: ServiceError.emailCodeDoesNotWork)
+        await model.verify()
+        #expect(model.isCodeWrong)
+        // The field may write the same text again.
+        model.code = "123456"
+        #expect(model.isCodeWrong)
+        model.code = "12345"
+        #expect(!model.isCodeWrong)
+        #expect(model.error == nil)
+    }
+
+    @Test func anotherMessageStaysAsTheCodeIsEdited() async {
+        let model = await sentModel()
+        await auth.fail(with: URLError(.notConnectedToInternet))
+        await model.verify()
+        #expect(!model.isCodeWrong)
+        model.code = "12345"
+        #expect(model.error == ServiceError.offline.message)
+    }
+
     // MARK: The address the code went to
 
     @Test func theCodeBelongsToTheAddressItWasSentTo() async {
@@ -214,9 +239,6 @@ struct SignInModelTests {
         // A space, then the field being restored, then the last digit typed again.
         await type("123456", "123 456", "123456", "12345", "123456", into: model)
         #expect(await checks.count == 1)
-        // Incomplete text leaves the message where it was.
-        await type("12345", into: model)
-        #expect(model.error == ServiceError.emailCodeDoesNotWork.message)
     }
 
     @Test func aCorrectedDigitIsChecked() async {

@@ -17,7 +17,12 @@ final class SignInModel {
     static let codeSentLead = "We've sent a 6-digit code to"
 
     var email = ""
-    var code = ""
+    var code = "" {
+        // Editing a refused code takes its message away. The field may write the same text again.
+        didSet {
+            if code != oldValue, isCodeWrong { error = nil }
+        }
+    }
     private(set) var stage = Stage.start
     /// Where the code went. The code screen, the check and a new code all use this, not `email`.
     private(set) var sentEmail = ""
@@ -26,6 +31,10 @@ final class SignInModel {
     private(set) var notice: String?
 
     var isBusy: Bool { stage == .verifying || isSending || isWithApple }
+
+    /// The code on screen has been refused, or is too short to be one. Not so when the check
+    /// failed for another reason.
+    var isCodeWrong: Bool { error == ServiceError.emailCodeDoesNotWork.message }
 
     var codeSentSentence: String { "\(Self.codeSentLead) \(sentEmail)." }
 
