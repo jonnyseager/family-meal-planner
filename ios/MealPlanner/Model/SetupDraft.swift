@@ -42,7 +42,7 @@ struct SetupDraft: Codable, Equatable, Sendable {
     }
 
     /// Position of the signed-in adult in `memberRows()`.
-    var meIndex: Int? { people.firstIndex(where: \.isMe) }
+    var meIndex: Int? { people.firstIndex { $0.isMe && $0.age == .a } }
 
     func memberRows() -> [MemberRow] {
         people.map { person in

@@ -7,9 +7,16 @@ enum InviteCode {
 
     /// The code in its stored form, or nil if it can't be one.
     static func normalise(_ raw: String) -> String? {
-        let code = raw.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        let kept = raw.unicodeScalars.filter { !isSeparator($0) }
+        let code = String(String.UnicodeScalarView(kept)).uppercased()
         guard code.count == 6, code.allSatisfy(alphabet.contains) else { return nil }
         return code
+    }
+
+    /// Dashes, spaces and the invisible characters that come along with a pasted code.
+    private static func isSeparator(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.isDash || scalar.properties.isWhitespace
+            || ["\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}", "\u{FEFF}"].contains(scalar)
     }
 
     /// The code from a `mealplanner://join/CODE` link.

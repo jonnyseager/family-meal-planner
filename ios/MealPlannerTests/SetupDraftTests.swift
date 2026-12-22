@@ -110,4 +110,17 @@ struct SetupDraftTests {
         defaults.set(Data("not json".utf8), forKey: "setupDraft.v1")
         #expect(SetupDraft.load(from: defaults) == nil)
     }
+
+    // A draft edited after "that's me" was chosen must not link the account to a child.
+    @Test func meIndexSkipsAChildMarkedAsMe() {
+        var d = SetupDraft(); d.people = [.init(name: "Leo", age: .y, isMe: true)]
+        #expect(d.meIndex == nil)
+        d.people.append(.init(name: "Sam", isMe: true))
+        #expect(d.meIndex == 1)
+    }
+
+    @Test(arguments: [(AgeBand.t, 0.4), (.y, 0.55), (.c, 0.7), (.o, 0.9), (.a, 1.0)])
+    func portionPerAgeBand(age: AgeBand, portion: Double) {
+        #expect(age.portion == portion)
+    }
 }
