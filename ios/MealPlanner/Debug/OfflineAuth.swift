@@ -1,9 +1,24 @@
 #if DEBUG
+import notify
+
 /// Stands in for the sign-in service, so that UI tests and screenshots never use the network.
 /// Launch a Debug build with `-signedOut` (see `offlineModel`). Every code sends, and none of them works.
 /// Both take a few seconds, as a slow connection would, so that the waiting can be seen.
+/// With `-holdCalls` (see `offlineModel`) each instead waits to be released.
 struct OfflineAuth: AuthServicing {
     var isSignedIn = false
+    private var releaseToken: Int32?
+
+    init(isSignedIn: Bool = false, holdsCalls: Bool = false) {
+        self.isSignedIn = isSignedIn
+        guard holdsCalls else { return }
+        var token: Int32 = 0
+        notify_register_check("uk.familymealplanner.offline.release", &token)
+        // A first check always says yes. Spent here, so that only a release counts.
+        var posted: Int32 = 0
+        notify_check(token, &posted)
+        releaseToken = token
+    }
 
     var sessionChanges: AsyncStream<Bool> {
         AsyncStream { $0.yield(isSignedIn) }
@@ -17,6 +32,16 @@ struct OfflineAuth: AuthServicing {
     }
     func signOut() async throws {}
 
-    private func wait() async throws { try await Task.sleep(for: .seconds(3)) }
+    private func wait() async throws {
+        guard let releaseToken else { return try await Task.sleep(for: .seconds(3)) }
+        // A release posted before this is kept until the check, so none is lost. The limit stops a
+        // test that never releases from leaving the app waiting. It is well past the 60 seconds
+        // XCTest itself can wait after a tap, or the call would be over before the test looked.
+        let limit = ContinuousClock.now + .seconds(300)
+        var posted: Int32 = 0
+        while notify_check(releaseToken, &posted) == 0, posted == 0, ContinuousClock.now < limit {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
 }
 #endif

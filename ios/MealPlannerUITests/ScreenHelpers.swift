@@ -95,23 +95,41 @@ extension XCTestCase {
     @MainActor
     func assertAboveKeyboard(_ element: XCUIElement, in app: XCUIApplication) {
         waitForKeyboard(in: app)
-        var top = app.keyboards.firstMatch.frame.minY
-        // The bar of suggestions sits above the keys, and is not part of the keyboard's frame.
-        let bar = app.otherElements["SystemInputAssistantView"].firstMatch
-        if bar.exists, bar.frame.height > 0 { top = min(top, bar.frame.minY) }
+        let top = keyboardTop(in: app)
         let frame = waitUntilStill(element)
         XCTAssertGreaterThanOrEqual(frame.minY, 0, "\(element) is off the top of the screen")
         XCTAssertLessThanOrEqual(frame.maxY, top, "\(element) is behind the keyboard")
     }
 
-    /// Scrolls until the whole element is on screen. By frames, for what is never hittable.
+    /// Scrolls until the whole element is on screen, and clear of the keyboard if one is up, which
+    /// stays up. By frames, for what is never hittable.
     @MainActor
     func bringOnScreen(_ element: XCUIElement, in app: XCUIApplication) {
         let screen = app.frame
-        for _ in 0..<8 where !screen.contains(element.frame) {
-            drag(app, up: element.frame.maxY > screen.maxY)
+        let keyboard = app.keyboards.firstMatch
+        let hadKeyboard = keyboard.exists
+        if hadKeyboard { waitForKeyboard(in: app) }
+        let bottom = hadKeyboard ? keyboardTop(in: app) : screen.maxY
+        var frame = element.frame
+        for _ in 0..<8 where !screen.contains(frame) || frame.maxY > bottom {
+            drag(app, up: frame.maxY > bottom)
+            frame = waitUntilStill(element)
         }
-        XCTAssertTrue(screen.contains(element.frame), "\(element) is not on screen")
+        XCTAssertTrue(screen.contains(frame), "\(element) is not on screen")
+        XCTAssertLessThanOrEqual(frame.maxY, bottom, "\(element) is behind the keyboard")
+        if hadKeyboard {
+            XCTAssertTrue(keyboard.exists && keyboard.frame.maxY <= screen.maxY, "The keyboard went")
+        }
+    }
+
+    /// The highest point a keyboard covers. It is drawn up to 17 points above its frame, and the
+    /// bar of suggestions, above the keys, is not part of that frame at all.
+    @MainActor
+    private func keyboardTop(in app: XCUIApplication) -> CGFloat {
+        var top = app.keyboards.firstMatch.frame.minY
+        let bar = app.otherElements["SystemInputAssistantView"].firstMatch
+        if bar.exists, bar.frame.height > 0 { top = min(top, bar.frame.minY) }
+        return top - 17
     }
 
     /// Scrolls until the element can be tapped. Drags stay above where a keyboard would be.

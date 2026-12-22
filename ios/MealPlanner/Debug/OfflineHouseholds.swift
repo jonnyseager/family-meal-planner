@@ -4,6 +4,8 @@ import Foundation
 /// The model for a launch that must never use the network, or nil for an ordinary one.
 /// `-signedOut` shows sign-in. `-signedIn none` is an adult with no household, whose one good
 /// invite code is K7M2PQ. `-signedIn offline` can't read the household.
+/// `-holdCalls` as well holds each sign-in call until the test posts the Darwin notification
+/// `uk.familymealplanner.offline.release`, or for five minutes.
 @MainActor
 func offlineModel(arguments: [String]) -> AppModel? {
     let flag = arguments.firstIndex(of: "-signedIn")
@@ -12,7 +14,7 @@ func offlineModel(arguments: [String]) -> AppModel? {
     // UI tests pass their own arguments, and the gallery needs no backend.
     guard scenario != nil || isSignedOut || arguments.contains("-gallery") else { return nil }
     return AppModel(
-        auth: OfflineAuth(isSignedIn: scenario != nil),
+        auth: OfflineAuth(isSignedIn: scenario != nil, holdsCalls: arguments.contains("-holdCalls")),
         households: OfflineHouseholds(isOffline: scenario == "offline")
     )
 }
