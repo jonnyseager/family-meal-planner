@@ -10,7 +10,7 @@ struct HouseholdSummary: Decodable, Equatable {
     let myMemberID: UUID?
 }
 
-struct MemberSummary: Decodable, Identifiable {
+struct MemberSummary: Decodable, Identifiable, Equatable {
     let id: UUID
     let name: String
     let age: AgeBand

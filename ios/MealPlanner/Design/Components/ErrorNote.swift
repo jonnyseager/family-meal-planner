@@ -1,0 +1,32 @@
+import SwiftUI
+
+/// What went wrong, under the button that was pressed. Nothing when all is well.
+struct ErrorNote: View {
+    private let message: String?
+
+    init(_ message: String?) {
+        self.message = message
+    }
+
+    var body: some View {
+        if let message {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Image(systemName: "exclamationmark.circle")
+                    .accessibilityHidden(true)
+                Text(message)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.calloutText)
+            .foregroundStyle(Palette.danger)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// Reads a message out to VoiceOver. Called after each action, so a repeat is heard again.
+@MainActor
+func announce(_ message: String?) {
+    guard let message else { return }
+    AccessibilityNotification.Announcement(message).post()
+}

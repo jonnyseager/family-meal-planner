@@ -8,7 +8,7 @@ struct EmailCodeView: View {
     var body: some View {
         sentTo
 
-        SignInField("Code", text: $model.code, label: "6-digit code", isFocused: $isTypingCode)
+        FieldCard("Code", text: $model.code, label: "6-digit code", isFocused: $isTypingCode)
             .textContentType(.oneTimeCode)
             .keyboardType(.numberPad)
             .onChange(of: model.code) {
@@ -32,15 +32,16 @@ struct EmailCodeView: View {
             }
         }
 
-        SignInError(model.error)
+        ErrorNote(model.error)
 
         if let notice = model.notice {
             SoftNote(notice, systemImage: "envelope")
         }
 
         VStack(spacing: 0) {
-            link(
+            TextLink(
                 "Send a new code",
+                isEnabled: !model.isBusy,
                 progressLabel: model.progress == .sendingNewCode ? model.progress?.rawValue : nil
             ) {
                 Task {
@@ -48,7 +49,7 @@ struct EmailCodeView: View {
                     announce(model.error ?? model.notice)
                 }
             }
-            link("Use a different email") {
+            TextLink("Use a different email", isEnabled: !model.isBusy) {
                 model.useDifferentEmail()
             }
         }
@@ -79,22 +80,5 @@ struct EmailCodeView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.codeSentSentence)
         .accessibilityAddTraits(.isStaticText)
-    }
-
-    private func link(_ title: String, progressLabel: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.bodyText)
-                .underline()
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(.rect)
-                .showingProgress(progressLabel != nil)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(model.isBusy ? Palette.mute : Palette.brand)
-        .disabled(model.isBusy)
-        .accessibilityLabel(progressLabel ?? title)
     }
 }
