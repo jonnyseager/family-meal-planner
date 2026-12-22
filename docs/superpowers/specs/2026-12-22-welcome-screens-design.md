@@ -1,6 +1,6 @@
 # Welcome screens: the family table
 
-Date: 22 December 2026. Status: waiting for Jonny's approval.
+Date: 22 December 2026. Status: approved by Jonny, 22 December 2026.
 
 Mockups: [Meal planner: welcome screens](https://claude.ai/artifact/TZsvQ8rn4r3NkdxWXQyHFp), page "Family table (chosen)".
 
@@ -68,7 +68,7 @@ Sign in, email code, start or join, join with a code, which of these is you, and
 - The sheet and "I'm not on the list" sit on the plain background colour. Error text on it is a new pair for `design/check-contrast.ts` (5.7 to 1 light, 8.0 to 1 dark).
 - UK English, no em dashes. The only new wording is "Check your email" and "Ask them for the 6-character code from their Family tab."
 
-## My calls, for Jonny to check
+## My calls, approved by Jonny
 
 - No dishes on the loading screen.
 - The dishes slide between screens.
