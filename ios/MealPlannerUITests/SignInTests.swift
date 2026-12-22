@@ -36,7 +36,15 @@ final class SignInTests: XCTestCase {
         let email = app.textFields["Email"]
         reveal(email, in: app)
         email.tap()
-        email.typeText("parent@example.com\n")
+        // Half an address first, sent from the keyboard.
+        email.typeText("parent\n")
+        let wrong = app.staticTexts["Enter your email address, like name@example.com."]
+        XCTAssertTrue(wrong.waitForExistence(timeout: 5))
+        // Only that it is there. The keyboard is not asserted gone: after its Send it stays up now
+        // and then, a known fault. Nor is `reveal` any use: a combined note never counts as hittable.
+        reveal(email, in: app)
+        email.tap()
+        email.typeText("@example.com\n")
         XCTAssertTrue(app.buttons["Sending the code"].waitForExistence(timeout: 3), "Sending is not shown")
 
         let signIn = app.buttons["Sign in"]

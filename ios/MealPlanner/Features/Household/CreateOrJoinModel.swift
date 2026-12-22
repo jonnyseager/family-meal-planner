@@ -20,6 +20,9 @@ final class CreateOrJoinModel {
     private(set) var progress: Progress?
 
     var isBusy: Bool { progress != nil }
+    /// What VoiceOver is told after create, join or retry: the refusal, or why the household
+    /// that was made or joined could not be read.
+    var announcement: String? { error ?? (isIn ? app.loadError : nil) }
 
     private let app: AppModel
 
@@ -82,15 +85,17 @@ final class CreateOrJoinModel {
         } catch {
             guard signOutCount == app.signOutCount else { return }
             let failure = ServiceError.from(error)
-            self.error = failure.message
-            // Already in one, perhaps from another device: go to it.
-            if failure == .alreadyInHousehold { await app.refresh() }
-            return
+            // Already in one, perhaps because the reply to an earlier try was lost. That is as
+            // good as done, so carry on as if this try had worked.
+            guard failure == .alreadyInHousehold else {
+                self.error = failure.message
+                return
+            }
         }
         // Signed out while waiting: this is no longer anyone's screen.
         guard signOutCount == app.signOutCount else { return }
         isIn = true
-        if step == .joining { app.joinedThisSession = true }
+        app.joinedThisSession = step == .joining
         await app.refresh()
     }
 }

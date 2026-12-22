@@ -38,6 +38,36 @@ struct AuthServiceTests {
         #expect(await changes.next() == false)
     }
 
+    // The app may have gone to signed out by itself, and would wait for ever to hear otherwise.
+    @Test func signingInAgainIsReportedEvenWithNoSignOutBetween() async throws {
+        let service = AuthService(auth: makeAuth(storage: MemoryAuthStorage()) { sessionResponse(to: $0) })
+        var changes = service.sessionChanges.makeAsyncIterator()
+        #expect(await changes.next() == false)
+        try await service.verifyEmailCode(email: "sam@example.com", code: "123456")
+        #expect(await changes.next() == true)
+        try await service.verifyEmailCode(email: "sam@example.com", code: "123456")
+        try await service.signOut()
+        // Read as far as the sign-out, so that a missing report fails the test rather than hanging it.
+        var reports: [Bool] = []
+        while let signedIn = await changes.next() {
+            reports.append(signedIn)
+            if !signedIn { break }
+        }
+        #expect(reports == [true, false])
+    }
+
+    @Test func aTokenRefreshIsNotReported() async throws {
+        let auth = makeAuth(storage: MemoryAuthStorage()) { sessionResponse(to: $0) }
+        let service = AuthService(auth: auth)
+        var changes = service.sessionChanges.makeAsyncIterator()
+        #expect(await changes.next() == false)
+        try await service.verifyEmailCode(email: "sam@example.com", code: "123456")
+        #expect(await changes.next() == true)
+        _ = try await auth.refreshSession()
+        try await service.signOut()
+        #expect(await changes.next() == false)
+    }
+
     @Test func signingOutLeavesOtherDevicesSignedIn() async throws {
         let requests = RequestLog()
         let service = AuthService(auth: makeAuth(storage: MemoryAuthStorage()) { request in

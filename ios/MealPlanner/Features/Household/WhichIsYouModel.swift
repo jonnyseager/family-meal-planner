@@ -23,6 +23,11 @@ final class WhichIsYouModel {
         self.app = app
     }
 
+    /// What VoiceOver calls a person's row: what is happening while they are being linked.
+    func label(for member: MemberSummary) -> String {
+        pickingID == member.id ? "Choosing \(member.name)" : member.name
+    }
+
     func load() async {
         guard !isLoading else { return }
         isLoading = true

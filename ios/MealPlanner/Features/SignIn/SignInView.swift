@@ -69,7 +69,12 @@ struct SignInView: View {
             "Email me a code",
             isEnabled: !model.isBusy,
             progressLabel: model.progress?.rawValue,
-            action: sendCode
+            action: {
+                // Puts the keyboard away, so that it does not hide an error. Only here: the
+                // keyboard's Send is left to put itself away.
+                isTypingEmail = false
+                sendCode()
+            }
         )
 
         ErrorNote(model.error)
@@ -102,8 +107,6 @@ struct SignInView: View {
     }
 
     private func sendCode() {
-        // Puts the keyboard away, so that it does not hide an error.
-        isTypingEmail = false
         Task {
             await model.sendCode()
             announce(model.error ?? (model.stage == .codeSent ? model.codeSentSentence : nil))

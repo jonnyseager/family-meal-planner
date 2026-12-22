@@ -68,7 +68,7 @@ struct WhichIsYouView: View {
         .buttonStyle(.plain)
         .disabled(model.pickingID != nil)
         // The name once, not the initial's and then the text's.
-        .accessibilityLabel(member.name)
+        .accessibilityLabel(model.label(for: member))
     }
 
     private func load() {

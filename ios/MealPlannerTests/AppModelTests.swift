@@ -175,6 +175,38 @@ struct AppModelTests {
         #expect(!app.showsAlreadyInHousehold)
     }
 
+    // Such as a session that ended while the app was closed.
+    @Test func launchingSignedOutForgetsTheSetupDraft() async {
+        SetupDraft(people: [.init(name: "Sam")]).save(to: defaults)
+        app.handle(url: link)
+        start(signedIn: false)
+        await eventually { app.phase == .signedOut }
+        #expect(SetupDraft.load(from: defaults) == nil)
+        #expect(app.pendingInviteCode == "K7M2PQ")
+    }
+
+    @Test func launchingSignedInKeepsTheSetupDraft() async {
+        SetupDraft(people: [.init(name: "Sam")]).save(to: defaults)
+        await startSignedIn(summary(memberCount: 0), phase: .setup)
+        #expect(SetupDraft.load(from: defaults) != nil)
+    }
+
+    @Test func aLateAnswerForOneAccountDoesNotReachTheNext() async {
+        await households.hold()
+        start(signedIn: true)
+        await eventually { await households.heldCurrent == 1 }
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        auth.send(true)
+        await eventually { await households.heldCurrent == 2 }
+        // The second account's household has nobody in it yet; the first's has a family.
+        await households.resolveCurrent(1, with: .success(summary(memberCount: 0)))
+        await eventually { app.phase == .setup }
+        await households.resolveCurrent(0, with: .success(summary(memberCount: 3)))
+        await settle()
+        #expect(app.phase == .setup)
+    }
+
     // MARK: Invite links
 
     @Test func aLinkWithNoHouseholdKeepsTheCode() async {
@@ -350,6 +382,79 @@ struct AppModelTests {
         #expect(app.loadError == nil)
     }
 
+    // VoiceOver hears the same from create and from join.
+    @Test(arguments: [true, false])
+    func theAnnouncementSaysWhatWentWrong(joining: Bool) async {
+        let model = await needsHousehold()
+        model.code = "K7M2PQ"
+        #expect(model.announcement == nil)
+
+        await households.fail(action: ServiceError.tooManyAttempts)
+        if joining { await model.join() } else { await model.create() }
+        #expect(model.announcement == ServiceError.tooManyAttempts.message)
+
+        // The write works and the read that follows does not.
+        await households.fail(action: nil)
+        await households.fail(current: ServiceError.offline)
+        if joining { await model.join() } else { await model.create() }
+        #expect(model.announcement == ServiceError.offline.message)
+
+        await model.retry()
+        #expect(model.announcement == ServiceError.offline.message)
+    }
+
+    @Test func aJoinThatWorksHasNothingToAnnounce() async {
+        let model = await needsHousehold()
+        // Left over from a read that failed earlier.
+        await households.fail(current: ServiceError.offline)
+        await app.refresh()
+        #expect(model.announcement == nil)
+        await households.fail(current: nil)
+        await households.set(household: summary(memberCount: 3))
+        model.code = "K7M2PQ"
+        await model.join()
+        #expect(model.announcement == nil)
+    }
+
+    // The reply to a join that worked was lost, so it is tried again.
+    @Test(arguments: [false, true])
+    func aRepeatedJoinStillAsksWhichIsYou(isLinked: Bool) async {
+        let model = await needsHousehold()
+        await households.fail(action: ServiceError.alreadyInHousehold)
+        await households.set(household: summary(memberCount: 3, myMemberID: isLinked ? UUID() : nil))
+        model.code = "K7M2PQ"
+        await model.join()
+        #expect(app.phase == (isLinked ? .ready : .pickMe))
+        #expect(model.error == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func aRepeatedJoinWhoseReadFailsOffersTheRetry(isLinked: Bool) async {
+        let model = await needsHousehold()
+        await households.fail(action: ServiceError.alreadyInHousehold)
+        await households.fail(current: ServiceError.offline)
+        model.code = "K7M2PQ"
+        await model.join()
+        #expect(model.isIn)
+        #expect(model.error == nil)
+        #expect(app.joinedThisSession)
+        #expect(model.announcement == ServiceError.offline.message)
+
+        await households.fail(current: nil)
+        await households.set(household: summary(memberCount: 3, myMemberID: isLinked ? UUID() : nil))
+        await model.retry()
+        #expect(app.phase == (isLinked ? .ready : .pickMe))
+    }
+
+    @Test func creatingForgetsAnEarlierJoin() async {
+        let model = await needsHousehold()
+        app.joinedThisSession = true
+        await households.set(household: summary(memberCount: 3))
+        await model.create()
+        #expect(!app.joinedThisSession)
+        #expect(app.phase == .ready)
+    }
+
     @Test func alreadyInAHouseholdMovesOnToIt() async {
         let model = await needsHousehold()
         await households.fail(action: ServiceError.alreadyInHousehold)
@@ -423,6 +528,19 @@ struct AppModelTests {
         await eventually { await households.heldCurrent == 1 }
         await households.resolveCurrent(0, with: .success(summary(memberCount: 1, myMemberID: adult.id)))
         await first.value
+    }
+
+    @Test func theLabelSaysWhoIsBeingLinked() async {
+        let model = await pickMe(members: [adult])
+        #expect(model.label(for: adult) == "Sam")
+        await households.hold()
+        let pick = Task { await model.pick(adult) }
+        await eventually { await households.calls.count == 2 }
+        #expect(model.label(for: adult) == "Choosing Sam")
+        await households.release()
+        await eventually { await households.heldCurrent == 1 }
+        await households.resolveCurrent(0, with: .success(summary(memberCount: 1, myMemberID: adult.id)))
+        await pick.value
     }
 
     @Test func aFailedLinkIsExplained() async {

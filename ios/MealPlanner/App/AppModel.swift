@@ -95,8 +95,9 @@ final class AppModel {
             loadError = nil
             pendingInviteCode = nil
             showsAlreadyInHousehold = false
-            SetupDraft.clear(from: defaults)
         }
+        // Holds allergy data, so it goes even when the session ended while the app was closed.
+        SetupDraft.clear(from: defaults)
         signedIn = false
         joinedThisSession = false
         updatePhase()

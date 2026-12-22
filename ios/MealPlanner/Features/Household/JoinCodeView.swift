@@ -35,7 +35,7 @@ struct JoinCodeView: View {
             // while the keyboard's Join is still being handled, it can leave the keyboard up.
             isTypingCode = false
             await model.join()
-            announce(model.error)
+            announce(model.announcement)
         }
     }
 }

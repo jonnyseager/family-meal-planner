@@ -32,10 +32,11 @@ final class AuthService: AuthServicing {
         return AsyncStream { continuation in
             let task = Task {
                 var last: Bool?
-                for await (_, session) in auth.authStateChanges {
+                for await (event, session) in auth.authStateChanges {
                     let signedIn = session != nil
-                    // Token refreshes and profile updates don't change the answer.
-                    if signedIn != last { continuation.yield(signedIn) }
+                    // Token refreshes and profile updates don't change the answer. A sign-in is
+                    // passed on even so: the app may have gone to signed out by itself.
+                    if signedIn != last || event == .signedIn { continuation.yield(signedIn) }
                     last = signedIn
                 }
                 continuation.finish()

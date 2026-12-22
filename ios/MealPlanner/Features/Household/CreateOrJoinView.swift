@@ -37,7 +37,7 @@ struct CreateOrJoinView: View {
         ) {
             Task {
                 await model.create()
-                announce(model.error ?? app.loadError)
+                announce(model.announcement)
             }
         }
 
@@ -69,7 +69,7 @@ struct CreateOrJoinView: View {
         ) {
             Task {
                 await model.retry()
-                announce(app.loadError)
+                announce(model.announcement)
             }
         }
     }
