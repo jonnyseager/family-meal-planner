@@ -1,0 +1,11 @@
+{
+  "images": [
+    { "idiom": "universal", "filename": "cloth-light.heic" },
+    {
+      "idiom": "universal",
+      "appearances": [ { "appearance": "luminosity", "value": "dark" } ],
+      "filename": "cloth-dark.heic"
+    }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}

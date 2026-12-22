@@ -28,3 +28,9 @@ Deno.test("failures reports a failing pair", () => {
   const t: Tokens = { color: { a: { light: "#777777", dark: "#000000" }, b: { light: "#888888", dark: "#FFFFFF" } }, pairs: [{ fg: "a", bg: "b", use: "text" }] };
   assertEquals(failures(t).map((f) => f.mode), ["light"]);
 });
+
+Deno.test("errors on the plain background are checked", async () => {
+  const t = JSON.parse(await Deno.readTextFile(new URL("./tokens.json", import.meta.url)));
+  assert(t.pairs.some((p: { fg: string; bg: string; use: string }) =>
+    p.fg === "danger" && p.bg === "background" && p.use === "text"));
+});

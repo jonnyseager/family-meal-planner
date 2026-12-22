@@ -15,6 +15,8 @@ enum Palette {
     static let terracotta = dynamic(0xD4652A, 0xE07A40)
     static let danger = dynamic(0xB3261E, 0xFF8A80)
     static let track = dynamic(0xD9D0C0, 0x3A3229)
+    static let plateRing = dynamic(0xFFFFFF, 0xF1ECE3)
+    static let shadow = dynamic(0x3A2C1E, 0x000000)
     static let person1 = dynamic(0x1E3F2E, 0x8FC7A5)
     static let person2 = dynamic(0xDC6E33, 0xF0915C)
     static let person3 = dynamic(0x3E6B73, 0x8DBCC4)
@@ -54,6 +56,9 @@ enum Radius {
     static let hero: CGFloat = 24
     static let chip: CGFloat = 12
     static let tabBar: CGFloat = 31
+    static let sheet: CGFloat = 28
+    static let panel: CGFloat = 32
+    static let codeBox: CGFloat = 14
 }
 
 enum Space {
