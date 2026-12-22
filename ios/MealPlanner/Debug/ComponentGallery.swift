@@ -12,7 +12,8 @@ struct ComponentGallery: View {
     @State private var budget = 110
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private let family = ["Sam", "Alex", "Mia", "Leo"]
+    private static let names = ["Sam", "Alex", "Mia", "Leo"]
+    private let family = Self.people(Self.names)
     private let days: [Date]
 
     init() {
@@ -45,12 +46,12 @@ struct ComponentGallery: View {
 
                 heading("People")
                 HStack(spacing: Space.s) {
-                    ForEach(Array(family.enumerated()), id: \.offset) { index, name in
-                        PersonChip(name: name, index: index)
+                    ForEach(family, id: \.self) { person in
+                        PersonChip(name: person.name, index: person.index)
                     }
                 }
                 // Names repeat to show all eight colours.
-                PersonChips(names: family + family)
+                PersonChips(people: Self.people(Self.names + Self.names))
 
                 heading("Type")
                 type
@@ -75,6 +76,10 @@ struct ComponentGallery: View {
         .background(Palette.background)
     }
 
+    private static func people(_ names: [String]) -> [FamilyPerson] {
+        names.enumerated().map { FamilyPerson(name: $1, index: $0) }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Text("Monday 21 December")
@@ -83,7 +88,7 @@ struct ComponentGallery: View {
             Text("This week")
                 .font(.largeTitleRubik)
                 .foregroundStyle(Palette.ink)
-            PersonChips(names: family)
+            PersonChips(people: family)
         }
     }
 
@@ -94,7 +99,7 @@ struct ComponentGallery: View {
         return VStack(spacing: Space.m) {
             tiles {
                 MealCard(style: .tile, title: "Porridge with banana", meal: "Breakfast", people: family, imageURL: nil)
-                MealCard(style: .tile, title: "Cheese sandwich and an apple", meal: "Lunch", people: ["Mia", "Leo"], imageURL: nil)
+                MealCard(style: .tile, title: "Cheese sandwich and an apple", meal: "Lunch", people: [family[2], family[3]], imageURL: nil)
             }
             .fixedSize(horizontal: false, vertical: true)
             MealCard(style: .hero, title: "Chicken and veg traybake", meal: "Dinner", people: family, imageURL: nil)

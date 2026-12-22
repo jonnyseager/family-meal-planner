@@ -9,12 +9,12 @@ struct MealCard: View {
     private let style: Style
     private let title: String
     private let meal: String
-    private let people: [String]
+    private let people: [FamilyPerson]
     private let imageURL: URL?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(style: Style, title: String, meal: String, people: [String], imageURL: URL?) {
+    init(style: Style, title: String, meal: String, people: [FamilyPerson], imageURL: URL?) {
         self.style = style
         self.title = title
         self.meal = meal
@@ -88,16 +88,17 @@ struct MealCard: View {
     }
 
     private var eaters: some View {
-        PersonChips(names: people)
-            .accessibilityLabel("Eating: \(people.joined(separator: ", "))")
+        PersonChips(people: people)
+            .accessibilityLabel("Eating: \(people.map(\.name).joined(separator: ", "))")
     }
 }
 
 #if DEBUG
 #Preview {
+    let family = ["Sam", "Alex", "Mia", "Leo"].enumerated().map { FamilyPerson(name: $1, index: $0) }
     PreviewPair {
-        MealCard(style: .tile, title: "Porridge with banana", meal: "Breakfast", people: ["Sam", "Alex"], imageURL: nil)
-        MealCard(style: .hero, title: "Chicken and veg traybake", meal: "Dinner", people: ["Sam", "Alex", "Mia", "Leo"], imageURL: nil)
+        MealCard(style: .tile, title: "Cheese sandwich and an apple", meal: "Lunch", people: [family[2], family[3]], imageURL: nil)
+        MealCard(style: .hero, title: "Chicken and veg traybake", meal: "Dinner", people: family, imageURL: nil)
     }
 }
 #endif

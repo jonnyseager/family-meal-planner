@@ -11,15 +11,20 @@ struct PersonChip: View {
         self.index = index
     }
 
+    /// Which of the person colours this chip uses. Wraps after the last one.
+    var colourIndex: Int {
+        let count = Palette.people.count
+        return (index % count + count) % count
+    }
+
     var body: some View {
         // Grows with Dynamic Type, but not so far that a family fills the screen.
         let size = min(diameter, 56)
-        let count = Palette.people.count
         Text(name.prefix(1).uppercased())
             .font(.custom("Rubik", fixedSize: size * 0.47).weight(.semibold))
-            .foregroundStyle(Palette.onPerson(index))
+            .foregroundStyle(Palette.onPerson(colourIndex))
             .frame(width: size, height: size)
-            .background(Palette.people[(index % count + count) % count], in: .circle)
+            .background(Palette.people[colourIndex], in: .circle)
             .accessibilityLabel(name)
     }
 }
