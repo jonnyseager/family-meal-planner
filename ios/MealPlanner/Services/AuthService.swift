@@ -63,9 +63,16 @@ final class AuthService: AuthServicing {
         }
     }
 
+    /// Signs out this device only.
     func signOut() async throws {
-        try await serviceCall {
-            try await auth.signOut()
+        do {
+            try await serviceCall {
+                try await auth.signOut(scope: .local)
+            }
+        } catch let error as ServiceError {
+            // The client forgets the session before it tells the server. If it is gone, the adult
+            // is signed out and a failed request, such as when offline, is nothing to report.
+            if auth.currentSession != nil { throw error }
         }
     }
 }

@@ -38,10 +38,62 @@ struct AuthServiceTests {
         #expect(await changes.next() == false)
     }
 
+    @Test func signingOutLeavesOtherDevicesSignedIn() async throws {
+        let requests = RequestLog()
+        let service = AuthService(auth: makeAuth(storage: MemoryAuthStorage()) { request in
+            requests.add(request)
+            return sessionResponse(to: request)
+        })
+        try await service.verifyEmailCode(email: "sam@example.com", code: "123456")
+        try await service.signOut()
+
+        let logout = try #require(requests.all.last?.url)
+        #expect(logout.path().hasSuffix("/logout"))
+        #expect(logout.query() == "scope=local")
+    }
+
+    // The SDK forgets the session before it tells the server, so the adult is signed out regardless.
+    @Test func signingOutOfflineIsNotAnError() async throws {
+        let auth = makeAuth(storage: MemoryAuthStorage(), fetch: offlineForLogout)
+        let service = AuthService(auth: auth)
+        try await service.verifyEmailCode(email: "sam@example.com", code: "123456")
+
+        try await service.signOut()
+        #expect(auth.currentSession == nil)
+    }
+
+    @Test func signingOutFailsWhileTheSessionIsStillStored() async throws {
+        let storage = MemoryAuthStorage()
+        let auth = makeAuth(storage: storage, fetch: offlineForLogout)
+        let service = AuthService(auth: auth)
+        try await service.verifyEmailCode(email: "sam@example.com", code: "123456")
+
+        storage.refusesToRemove = true
+        await #expect(throws: ServiceError.offline) { try await service.signOut() }
+        #expect(auth.currentSession != nil)
+    }
+
     private func makeAuth(storage: MemoryAuthStorage, fetch: @escaping AuthClient.FetchHandler) -> AuthClient {
         AuthClient(url: URL(string: "https://auth.invalid/auth/v1")!, localStorage: storage, fetch: fetch,
                    autoRefreshToken: false, emitLocalSessionAsInitialSession: true)
     }
+}
+
+private func sessionResponse(to request: URLRequest) -> (Data, URLResponse) {
+    (expiredSessionJSON, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+}
+
+private let offlineForLogout: AuthClient.FetchHandler = { request in
+    if request.url?.path().hasSuffix("/logout") == true { throw URLError(.notConnectedToInternet) }
+    return sessionResponse(to: request)
+}
+
+private final class RequestLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requests: [URLRequest] = []
+
+    func add(_ request: URLRequest) { lock.withLock { requests.append(request) } }
+    var all: [URLRequest] { lock.withLock { requests } }
 }
 
 private let expiredSessionJSON = Data("""
@@ -54,8 +106,13 @@ private let expiredSessionJSON = Data("""
 final class MemoryAuthStorage: AuthLocalStorage, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: Data] = [:]
+    /// Stands in for a keychain that won't delete. Set before the call under test.
+    var refusesToRemove = false
 
     func store(key: String, value: Data) throws { lock.withLock { values[key] = value } }
     func retrieve(key: String) throws -> Data? { lock.withLock { values[key] } }
-    func remove(key: String) throws { lock.withLock { values[key] = nil } }
+    func remove(key: String) throws {
+        if refusesToRemove { throw CocoaError(.fileWriteNoPermission) }
+        lock.withLock { values[key] = nil }
+    }
 }
