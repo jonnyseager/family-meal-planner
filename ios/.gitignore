@@ -3,4 +3,4 @@ DerivedData/
 build/
 Config/Team.xcconfig
 # The root .gitignore ignores PNGs; the placeholder app icon is needed.
-!*.png
+!MealPlanner/Resources/Assets.xcassets/**/*.png

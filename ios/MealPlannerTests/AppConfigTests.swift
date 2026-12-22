@@ -11,6 +11,7 @@ struct AppConfigTests {
     @Test func debugNeverPointsAtProduction() {
         #if DEBUG
         #expect(!AppConfig.supabaseURL.absoluteString.contains("bzgjdldjfyrcyeudonvs"))
+        #expect(AppConfig.supabaseURL.host()?.contains("pampszandpdnxmcklwul") == true)
         #endif
     }
 }

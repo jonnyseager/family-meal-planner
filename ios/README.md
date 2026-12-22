@@ -15,6 +15,11 @@ Pick a simulator from `xcrun simctl list devices available`, then from `ios/`:
     xcodebuild build -scheme MealPlanner -configuration Debug \
       -destination 'platform=iOS Simulator,name=<device>'
 
+    # Whole scheme, UI tests included
+    xcodebuild test -scheme MealPlanner \
+      -destination 'platform=iOS Simulator,name=<device>'
+
+    # Unit tests only
     xcodebuild test -scheme MealPlanner \
       -destination 'platform=iOS Simulator,name=<device>' \
       -only-testing:MealPlannerTests
