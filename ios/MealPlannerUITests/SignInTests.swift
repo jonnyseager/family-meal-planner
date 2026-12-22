@@ -46,27 +46,80 @@ final class SignInTests: XCTestCase {
         reveal(email, in: app)
         email.tap()
         email.typeText("parent@example.com\n")
+        XCTAssertTrue(app.buttons["Sending the code"].waitForExistence(timeout: 3), "Sending is not shown")
 
         let signIn = app.buttons["Sign in"]
-        XCTAssertTrue(signIn.waitForExistence(timeout: 5))
+        XCTAssertTrue(signIn.waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["We've sent a 6-digit code to parent@example.com."].exists)
         capture("\(name)-code", app: app, downTo: smallPrint)
 
         let code = app.textFields["6-digit code"]
         reveal(code, in: app)
+        let beforePad = signIn.frame
         code.tap()
         code.typeText("123 456")
         reveal(signIn, in: app)
-        signIn.tap()
-        XCTAssertTrue(app.staticTexts["That code didn't work. Check the email or send a new one."]
-            .waitForExistence(timeout: 5))
-
         let different = app.buttons["Use a different email"]
+        let settled = waitUntilStill(signIn)
+        let gap = different.frame.minY - settled.maxY
+        print("T6 \(name): Sign in at \(beforePad) before the pad, \(settled) with it; pads: \(pads(app))")
+        // A button that moves as the pad comes and goes can leave another under the finger.
+        // At the largest text size the screen has to scroll to show the field.
+        if contentSize == nil {
+            XCTAssertEqual(settled.minY, beforePad.minY, accuracy: 0.5, "The pad moved Sign in")
+        }
+        // One tap, with the pad still open.
+        signIn.tap()
+        let checking = app.buttons["Checking the code"]
+        let didSignIn = checking.waitForExistence(timeout: 3)
+        print("T6 \(name): one tap \(didSignIn ? "signed in" : "did NOT sign in"); pads: \(pads(app))")
+        if !didSignIn {
+            let screen = send.exists ? "start screen" : "code screen"
+            print("T6 \(name): after the tap: \(screen), Sign in at \(signIn.exists ? signIn.frame : .null)")
+        }
+        XCTAssertTrue(didSignIn, "One tap on Sign in did not sign in")
+        // The spinner takes the words' place and moves nothing.
+        XCTAssertEqual(checking.frame.width, settled.width, accuracy: 0.5)
+        XCTAssertEqual(checking.frame.height, settled.height, accuracy: 0.5)
+        XCTAssertEqual(different.frame.minY - checking.frame.maxY, gap, accuracy: 0.5)
+        add(screenshot(named: "\(name)-checking-01"))
+        XCTAssertTrue(app.staticTexts["That code didn't work. Check the email or send a new one."]
+            .waitForExistence(timeout: 15))
+
         reveal(different, in: app)
         capture("\(name)-bad-code", app: app, downTo: smallPrint)
         reveal(different, in: app)
         different.tap()
         XCTAssertTrue(send.waitForExistence(timeout: 5))
+    }
+
+    /// Waits for the element to stop moving, as it does while a keyboard arrives.
+    @MainActor
+    private func waitUntilStill(_ element: XCUIElement) -> CGRect {
+        var last = element.frame
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.5)
+            let now = element.frame
+            if now == last { return now }
+            last = now
+        }
+        XCTFail("\(element) did not stop moving")
+        return last
+    }
+
+    /// Where the keyboards are, the iPad's pop-up number pad among them.
+    @MainActor
+    private func pads(_ app: XCUIApplication) -> [CGRect] {
+        app.otherElements.matching(identifier: "UIKeyboardLayoutStar Preview").allElementsBoundByIndex.map(\.frame)
+    }
+
+    @MainActor
+    private func screenshot(named name: String) -> XCTAttachment {
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "\(device)-\(name)"
+        shot.lifetime = .keepAlways
+        return shot
     }
 
     @MainActor

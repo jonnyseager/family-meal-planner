@@ -92,6 +92,10 @@ schemes:
         MealPlanner: all
     test:
       config: Debug
+      # The app hosting the unit tests gets the network-free sign-in service.
+      # UI tests choose their own arguments, and Run is not affected.
+      commandLineArguments:
+        "-signedOut": true
       targets:
         - MealPlannerTests
         - MealPlannerUITests

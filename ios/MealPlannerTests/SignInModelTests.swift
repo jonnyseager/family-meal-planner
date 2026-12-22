@@ -1,4 +1,5 @@
 import AuthenticationServices
+import SwiftUI
 import Testing
 @testable import MealPlanner
 
@@ -140,6 +141,68 @@ struct SignInModelTests {
         #expect(model.email == "a@b.co")
     }
 
+    // MARK: The address the code went to
+
+    @Test func theCodeBelongsToTheAddressItWasSentTo() async {
+        await auth.hold()
+        let model = model(email: "typo@b.co")
+        let send = Task { await model.sendCode() }
+        await auth.waitForCall()
+        model.email = "fixed@b.co"
+        await auth.release()
+        await send.value
+
+        #expect(model.sentEmail == "typo@b.co")
+        #expect(model.codeSentSentence == "We've sent a 6-digit code to typo@b.co.")
+        model.code = "123456"
+        await auth.fail(with: ServiceError.emailCodeDoesNotWork)
+        await model.verify()
+        #expect(await auth.calls.last == .verify("typo@b.co", "123456"))
+        await model.sendCode()
+        #expect(await auth.calls.last == .send("typo@b.co"))
+    }
+
+    @Test func aDifferentAddressGetsItsOwnCode() async {
+        let model = await sentModel()
+        model.useDifferentEmail()
+        model.email = "other@b.co"
+        await model.sendCode()
+        #expect(model.sentEmail == "other@b.co")
+        #expect(await auth.calls.last == .send("other@b.co"))
+    }
+
+    // MARK: What is happening
+
+    @Test func sendingAndCheckingAreShown() async {
+        let model = model()
+        #expect(model.progress == nil)
+
+        await auth.hold()
+        let send = Task { await model.sendCode() }
+        await auth.waitForCall()
+        #expect(model.progress == .sendingCode)
+        await auth.release()
+        await send.value
+        #expect(model.progress == nil)
+
+        await auth.hold()
+        let resend = Task { await model.sendCode() }
+        await auth.waitForCall(count: 2)
+        #expect(model.progress == .sendingNewCode)
+        await auth.release()
+        await resend.value
+
+        model.code = "123456"
+        await auth.hold()
+        let check = Task { await model.verify() }
+        await auth.waitForCall(count: 3)
+        #expect(model.progress == .checkingCode)
+        await auth.release()
+        await check.value
+        // Until the root view takes over.
+        #expect(model.progress == .checkingCode)
+    }
+
     // MARK: One thing at a time
 
     @Test func aSecondSendWaitsForTheFirst() async {
@@ -178,7 +241,7 @@ struct SignInModelTests {
     @Test func appleGetsTheHashAndSupabaseTheRawNonce() async throws {
         let model = model()
         let request = appleRequest()
-        model.prepareApple(request)
+        model.prepareApple(request, buttonScheme: .light)
         #expect(request.requestedScopes == [.email])
         await model.finishApple(identityToken: Data("token".utf8))
 
@@ -196,15 +259,37 @@ struct SignInModelTests {
         let model = model()
         let first = appleRequest()
         let second = appleRequest()
-        model.prepareApple(first)
-        model.prepareApple(second)
+        model.prepareApple(first, buttonScheme: .light)
+        model.prepareApple(second, buttonScheme: .light)
         #expect(first.nonce != nil)
         #expect(first.nonce != second.nonce)
     }
 
+    @Test func theAppleButtonIsNotRemadeWhileItsRequestIsOpen() async {
+        let model = model()
+        #expect(model.appleButtonScheme(for: .dark) == .dark)
+        model.prepareApple(appleRequest(), buttonScheme: .light)
+        #expect(model.appleButtonScheme(for: .dark) == .light)
+        await model.finishApple(.failure(ASAuthorizationError(.canceled)))
+        #expect(model.appleButtonScheme(for: .dark) == .dark)
+    }
+
+    @Test func theAppleButtonStaysUntilSupabaseHasAnswered() async {
+        await auth.fail(with: URLError(.notConnectedToInternet))
+        await auth.hold()
+        let model = model()
+        model.prepareApple(appleRequest(), buttonScheme: .dark)
+        let apple = Task { await model.finishApple(identityToken: Data("token".utf8)) }
+        await auth.waitForCall()
+        #expect(model.appleButtonScheme(for: .light) == .dark)
+        await auth.release()
+        await apple.value
+        #expect(model.appleButtonScheme(for: .light) == .light)
+    }
+
     @Test func aMissingAppleTokenIsUnexpected() async {
         let model = model()
-        model.prepareApple(appleRequest())
+        model.prepareApple(appleRequest(), buttonScheme: .light)
         await model.finishApple(identityToken: nil)
         #expect(model.error == "Something went wrong. Try again.")
         #expect(!model.isBusy)
@@ -213,7 +298,7 @@ struct SignInModelTests {
 
     @Test func cancellingAppleSaysNothing() async {
         let model = model()
-        model.prepareApple(appleRequest())
+        model.prepareApple(appleRequest(), buttonScheme: .light)
         #expect(model.isBusy)
         await model.finishApple(.failure(ASAuthorizationError(.canceled)))
         #expect(model.error == nil)
@@ -222,7 +307,7 @@ struct SignInModelTests {
 
     @Test func anotherAppleFailureIsExplained() async {
         let model = model()
-        model.prepareApple(appleRequest())
+        model.prepareApple(appleRequest(), buttonScheme: .light)
         await model.finishApple(.failure(ASAuthorizationError(.failed)))
         #expect(model.error == "Something went wrong. Try again.")
         #expect(!model.isBusy)
@@ -231,7 +316,7 @@ struct SignInModelTests {
     @Test func aRefusedAppleSignInIsExplained() async {
         await auth.fail(with: URLError(.notConnectedToInternet))
         let model = model()
-        model.prepareApple(appleRequest())
+        model.prepareApple(appleRequest(), buttonScheme: .light)
         await model.finishApple(identityToken: Data("token".utf8))
         #expect(model.error == ServiceError.offline.message)
         #expect(!model.isBusy)
@@ -239,7 +324,7 @@ struct SignInModelTests {
 
     @Test func noEmailCodeWhileAppleIsInFlight() async {
         let model = model()
-        model.prepareApple(appleRequest())
+        model.prepareApple(appleRequest(), buttonScheme: .light)
         await model.sendCode()
         #expect(await auth.calls.isEmpty)
 

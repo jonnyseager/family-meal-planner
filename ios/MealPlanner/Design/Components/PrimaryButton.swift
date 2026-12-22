@@ -4,11 +4,14 @@ import SwiftUI
 struct PrimaryButton: View {
     private let title: String
     private let isEnabled: Bool
+    private let progressLabel: String?
     private let action: () -> Void
 
-    init(_ title: String, isEnabled: Bool = true, action: @escaping () -> Void) {
+    /// `progressLabel` is set while the action is being waited for, and is what VoiceOver then says.
+    init(_ title: String, isEnabled: Bool = true, progressLabel: String? = nil, action: @escaping () -> Void) {
         self.title = title
         self.isEnabled = isEnabled
+        self.progressLabel = progressLabel
         self.action = action
     }
 
@@ -21,12 +24,27 @@ struct PrimaryButton: View {
                 .padding(.horizontal, Space.l)
                 .padding(.vertical, Space.m)
                 .frame(maxWidth: .infinity, minHeight: 50)
+                .showingProgress(progressLabel != nil)
                 .foregroundStyle(isEnabled ? Palette.onBrand : Palette.mute)
                 .background(isEnabled ? Palette.brand : Palette.soft, in: .rect(cornerRadius: Radius.card))
                 .contentShape(.rect(cornerRadius: Radius.card))
         }
         .buttonStyle(PressStyle())
         .disabled(!isEnabled)
+        .accessibilityLabel(progressLabel ?? title)
+    }
+}
+
+extension View {
+    /// A spinner in place of the words. They keep their room, so nothing moves.
+    func showingProgress(_ isShown: Bool) -> some View {
+        opacity(isShown ? 0 : 1)
+            .overlay {
+                if isShown {
+                    ProgressView()
+                        .tint(Palette.mute)
+                }
+            }
     }
 }
 

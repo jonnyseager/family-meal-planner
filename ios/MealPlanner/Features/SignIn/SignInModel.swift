@@ -1,21 +1,42 @@
 import AuthenticationServices
 import Observation
+import SwiftUI
 
 /// What the sign-in screens show and do. One thing happens at a time.
 @Observable @MainActor
 final class SignInModel {
     enum Stage { case start, codeSent, verifying }
 
+    /// A call that is being waited for, and what to say about it.
+    enum Progress: String {
+        case sendingCode = "Sending the code"
+        case sendingNewCode = "Sending a new code"
+        case checkingCode = "Checking the code"
+    }
+
+    static let codeSentLead = "We've sent a 6-digit code to"
+
     var email = ""
     var code = ""
     private(set) var stage = Stage.start
+    /// Where the code went. The code screen, the check and a new code all use this, not `email`.
+    private(set) var sentEmail = ""
     var error: String?
     /// Says that a new code is on its way, which nothing else on the screen would show.
     private(set) var notice: String?
 
     var isBusy: Bool { stage == .verifying || isSending || isWithApple }
 
+    var codeSentSentence: String { "\(Self.codeSentLead) \(sentEmail)." }
+
+    var progress: Progress? {
+        if stage == .verifying { return .checkingCode }
+        guard isSending else { return nil }
+        return stage == .codeSent ? .sendingNewCode : .sendingCode
+    }
+
     private var isSending = false
+    private var appleButtonSchemeAtRequest = ColorScheme.light
     /// From the tap on the Apple button until Supabase has answered.
     private var isWithApple = false
     private var isExchangingAppleToken = false
@@ -29,19 +50,21 @@ final class SignInModel {
     /// Sends a code to the address. Also sends a new one from the code screen.
     func sendCode() async {
         guard !isBusy else { return }
-        let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isNewCode = stage == .codeSent
+        let address = isNewCode ? sentEmail : email.trimmingCharacters(in: .whitespacesAndNewlines)
         error = nil
         notice = nil
         guard Self.looksLikeEmail(address) else {
             error = "Enter your email address, like name@example.com."
             return
         }
-        email = address
+        if !isNewCode { email = address }
         isSending = true
         defer { isSending = false }
         do {
             try await auth.sendEmailCode(to: address)
-            if stage == .codeSent {
+            sentEmail = address
+            if isNewCode {
                 // The old code no longer works.
                 code = ""
                 notice = "We've sent a new code."
@@ -63,7 +86,7 @@ final class SignInModel {
         stage = .verifying
         do {
             // Stays busy on success: the root view takes over from here.
-            try await auth.verifyEmailCode(email: email, code: digits)
+            try await auth.verifyEmailCode(email: sentEmail, code: digits)
         } catch {
             stage = .codeSent
             show(error)
@@ -78,8 +101,15 @@ final class SignInModel {
         notice = nil
     }
 
+    /// The appearance to make the Apple button for. It has to be remade to change, and remaking it
+    /// while its request is open could lose the reply, so that waits until the request is over.
+    func appleButtonScheme(for current: ColorScheme) -> ColorScheme {
+        isWithApple ? appleButtonSchemeAtRequest : current
+    }
+
     /// Asks Apple for the email address only, with a nonce used once.
-    func prepareApple(_ request: ASAuthorizationAppleIDRequest) {
+    func prepareApple(_ request: ASAuthorizationAppleIDRequest, buttonScheme: ColorScheme) {
+        appleButtonSchemeAtRequest = buttonScheme
         let nonce = AppleNonce.random()
         rawNonce = nonce
         request.requestedScopes = [.email]

@@ -7,6 +7,8 @@ struct SignInView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric private var appleButtonHeight: CGFloat = 50
     @FocusState private var isTypingEmail: Bool
+    /// The room there is with no keyboard up.
+    @State private var screenHeight: CGFloat = 0
 
     init(auth: AuthServicing) {
         _model = State(initialValue: SignInModel(auth: auth))
@@ -32,10 +34,15 @@ struct SignInView: View {
             // No wider than the Apple button can be.
             .frame(maxWidth: 375)
             .padding(Space.xl)
-            .frame(maxWidth: .infinity)
+            // Centred when it fits, from the top when it has to scroll. Centred on the whole
+            // screen: centred on what a keyboard leaves, a button would move as it came and went.
+            .frame(maxWidth: .infinity, minHeight: screenHeight)
         }
-        // Centred when it fits, from the top when it has to scroll.
-        .defaultScrollAnchor(.center, for: .alignment)
+        .background {
+            Color.clear
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { screenHeight = $0 }
+                .ignoresSafeArea(.keyboard)
+        }
         .scrollDismissesKeyboard(.interactively)
         // Keeps scrolled content from running under the status bar.
         .clipped()
@@ -75,24 +82,31 @@ struct SignInView: View {
             .autocorrectionDisabled()
             .submitLabel(.send)
             .onSubmit(sendCode)
+            .disabled(model.isBusy)
 
-        PrimaryButton("Email me a code", isEnabled: !model.isBusy, action: sendCode)
+        PrimaryButton(
+            "Email me a code",
+            isEnabled: !model.isBusy,
+            progressLabel: model.progress?.rawValue,
+            action: sendCode
+        )
 
         SignInError(model.error)
     }
 
     private var appleButton: some View {
-        SignInWithAppleButton(.signIn) { request in
-            model.prepareApple(request)
+        let scheme = model.appleButtonScheme(for: colorScheme)
+        return SignInWithAppleButton(.signIn) { request in
+            model.prepareApple(request, buttonScheme: scheme)
         } onCompletion: { result in
             Task {
                 await model.finishApple(result)
                 announce(model.error)
             }
         }
-        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
         // The button does not restyle itself when the appearance changes.
-        .id(colorScheme)
+        .id(scheme)
         // Its words grow with its height.
         .frame(height: min(appleButtonHeight, 64))
         .clipShape(.rect(cornerRadius: Radius.card))
@@ -111,7 +125,7 @@ struct SignInView: View {
         isTypingEmail = false
         Task {
             await model.sendCode()
-            announce(model.error ?? (model.stage == .codeSent ? "We've sent a 6-digit code to \(model.email)." : nil))
+            announce(model.error ?? (model.stage == .codeSent ? model.codeSentSentence : nil))
         }
     }
 }
