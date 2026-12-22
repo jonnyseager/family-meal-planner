@@ -26,5 +26,7 @@ enum AppConfig {
 /// The one shared Supabase client.
 let supabase = SupabaseClient(
     supabaseURL: AppConfig.supabaseURL,
-    supabaseKey: AppConfig.supabaseKey
+    supabaseKey: AppConfig.supabaseKey,
+    // A stored session is reported at launch even if it has expired (see AuthService).
+    options: SupabaseClientOptions(auth: .init(emitLocalSessionAsInitialSession: true))
 )

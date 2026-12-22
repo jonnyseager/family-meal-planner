@@ -1,0 +1,65 @@
+import Foundation
+import Supabase
+
+/// What can go wrong talking to the backend, in words a parent can act on.
+enum ServiceError: Error, Equatable {
+    case codeDoesNotWork
+    case tooManyAttempts
+    case alreadyInHousehold
+    case alreadySetUp
+    case notSignedIn
+    case offline
+    /// Carries the detail for debugging. It is never shown.
+    case unexpected(String)
+
+    static func from(_ error: Error) -> ServiceError {
+        switch error {
+        case let error as ServiceError:
+            error
+        case let error as PostgrestError:
+            switch error.message {
+            case "too_many_attempts": .tooManyAttempts
+            case "already_in_household": .alreadyInHousehold
+            case "already_set_up": .alreadySetUp
+            case "no_auth": .notSignedIn
+            // Not `details`, which can quote the row that was refused.
+            default: .unexpected([error.code, error.message].compactMap { $0 }.joined(separator: " "))
+            }
+        case let error as URLError where error.code == .notConnectedToInternet || error.code == .networkConnectionLost:
+            .offline
+        case AuthError.sessionMissing:
+            .notSignedIn
+        case let error as AuthError:
+            // The message only: the whole value holds the server's response.
+            .unexpected(error.message)
+        default:
+            .unexpected(String(describing: error))
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .codeDoesNotWork: "That code doesn't work. Check it, or ask for a new one."
+        case .tooManyAttempts: "Too many tries. Wait an hour and try again."
+        case .alreadyInHousehold: "You're already in a household."
+        case .alreadySetUp: "Your family is already set up."
+        case .notSignedIn: "You're signed out. Sign in to carry on."
+        case .offline: "You're offline. Check your connection and try again."
+        case .unexpected: "Something went wrong. Try again."
+        }
+    }
+}
+
+/// Runs a backend call so that it only ever throws `ServiceError`, or `CancellationError`
+/// when the task was cancelled, which is not something to tell anyone about.
+func serviceCall<T>(_ body: () async throws -> T) async throws -> T {
+    do {
+        return try await body()
+    } catch is CancellationError {
+        throw CancellationError()
+    } catch let error as URLError where error.code == .cancelled {
+        throw CancellationError()
+    } catch {
+        throw ServiceError.from(error)
+    }
+}
