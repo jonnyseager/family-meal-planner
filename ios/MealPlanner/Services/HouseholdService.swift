@@ -152,9 +152,14 @@ final class HouseholdService: HouseholdServicing {
 
     /// Reads the session before the call. Without one the client would send the request as
     /// anonymous and the refusal would not say why.
+    /// A call that fails after the session has gone says so, whatever the server answered.
     private func signedIn<T>(_ body: (UUID) async throws -> T) async throws -> T {
-        try await serviceCall {
-            try await body(try await client.auth.session.user.id)
+        do {
+            return try await serviceCall {
+                try await body(try await client.auth.session.user.id)
+            }
+        } catch let error as ServiceError {
+            throw client.auth.currentSession == nil ? .notSignedIn : error
         }
     }
 }

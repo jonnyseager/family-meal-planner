@@ -14,13 +14,19 @@ struct ServiceErrorTests {
         #expect(ServiceError.from(PostgrestError(message: message)) == want)
     }
 
-    @Test(arguments: [URLError.Code.notConnectedToInternet, .networkConnectionLost])
+    @Test(arguments: [URLError.Code.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed,
+                      .cannotFindHost, .dnsLookupFailed])
     func lostConnectionIsOffline(code: URLError.Code) {
         #expect(ServiceError.from(URLError(code)) == .offline)
     }
 
     @Test func missingSessionIsNotSignedIn() {
         #expect(ServiceError.from(AuthError.sessionMissing) == .notSignedIn)
+    }
+
+    // The session this call was made for has gone, or been replaced, while it was refreshing.
+    @Test func aDiscardedRefreshIsNotSignedIn() {
+        #expect(ServiceError.from(AuthError.refreshDiscarded) == .notSignedIn)
     }
 
     @Test func aServiceErrorPassesThrough() {
@@ -43,6 +49,8 @@ struct ServiceErrorTests {
         (.alreadyInHousehold, "You're already in a household."),
         (.alreadySetUp, "Your family is already set up."),
         (.notSignedIn, "You're signed out. Sign in to carry on."),
+        (.emailCodeDoesNotWork, "That code didn't work. Check the email or send a new one."),
+        (.tooManyRequests, "Too many tries. Wait a few minutes and try again."),
         (.offline, "You're offline. Check your connection and try again."),
         (.unexpected("detail"), "Something went wrong. Try again."),
     ])

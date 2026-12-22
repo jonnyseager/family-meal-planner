@@ -36,6 +36,12 @@ struct HouseholdServiceLiveTests {
         try await AuthService(auth: clientB.auth).signOut()
         await #expect(throws: ServiceError.notSignedIn) { try await b.current() }
         try await AuthService(auth: clientA.auth).signOut()
+
+        // The server's answer to a wrong email code is read as such. No email is sent.
+        let emailB = try #require(environment["LIVE_EMAIL_B"])
+        await #expect(throws: ServiceError.emailCodeDoesNotWork) {
+            try await AuthService(auth: clientB.auth).verifyEmailCode(email: emailB, code: "000000")
+        }
     }
 
     private func run(_ a: HouseholdService, _ b: HouseholdService) async throws {

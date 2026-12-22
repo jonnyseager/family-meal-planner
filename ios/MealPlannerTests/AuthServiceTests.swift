@@ -73,6 +73,36 @@ struct AuthServiceTests {
         #expect(auth.currentSession != nil)
     }
 
+    // The server agreed, but the keychain kept the session: the next launch would be signed in.
+    @Test func signingOutFailsIfTheSessionStaysAfterASuccessfulLogout() async throws {
+        let storage = MemoryAuthStorage()
+        let auth = makeAuth(storage: storage) { sessionResponse(to: $0) }
+        let service = AuthService(auth: auth)
+        try await service.verifyEmailCode(email: "sam@example.com", code: "123456")
+
+        storage.refusesToRemove = true
+        await #expect(throws: ServiceError.unexpected("session still stored")) { try await service.signOut() }
+        #expect(auth.currentSession != nil)
+    }
+
+    @Test(arguments: [
+        (403, "otp_expired", ServiceError.emailCodeDoesNotWork),
+        (429, "over_email_send_rate_limit", .tooManyRequests),
+        (429, "over_request_rate_limit", .tooManyRequests),
+    ])
+    func emailSignInRefusalsAreToldApart(status: Int, code: String, want: ServiceError) async {
+        let service = AuthService(auth: makeAuth(storage: MemoryAuthStorage()) { request in
+            // The shape the server answers with for the API version the client asks for.
+            let body = #"{"code": "\#(code)", "message": "words that may change"}"#
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
+                                                     headerFields: ["X-Supabase-Api-Version": "2024-01-01"])!)
+        })
+        await #expect(throws: want) {
+            try await service.verifyEmailCode(email: "sam@example.com", code: "123456")
+        }
+        await #expect(throws: want) { try await service.sendEmailCode(to: "sam@example.com") }
+    }
+
     private func makeAuth(storage: MemoryAuthStorage, fetch: @escaping AuthClient.FetchHandler) -> AuthClient {
         AuthClient(url: URL(string: "https://auth.invalid/auth/v1")!, localStorage: storage, fetch: fetch,
                    autoRefreshToken: false, emitLocalSessionAsInitialSession: true)
@@ -109,6 +139,7 @@ final class MemoryAuthStorage: AuthLocalStorage, @unchecked Sendable {
     /// Stands in for a keychain that won't delete. Set before the call under test.
     var refusesToRemove = false
 
+    func removeAll() { lock.withLock { values = [:] } }
     func store(key: String, value: Data) throws { lock.withLock { values[key] = value } }
     func retrieve(key: String) throws -> Data? { lock.withLock { values[key] } }
     func remove(key: String) throws {

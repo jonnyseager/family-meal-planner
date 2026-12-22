@@ -12,7 +12,8 @@ protocol AuthServicing: Sendable {
 
 /// The six digits of an emailed code, however it was typed or pasted.
 func normaliseEmailCode(_ raw: String) -> String? {
-    let digits = raw.filter { ("0"..."9").contains($0) }
+    // By scalar: an invisible character after a digit is part of the same Character.
+    let digits = String(String.UnicodeScalarView(raw.unicodeScalars.filter { ("0"..."9").contains($0) }))
     return digits.count == 6 ? digits : nil
 }
 
@@ -65,14 +66,17 @@ final class AuthService: AuthServicing {
 
     /// Signs out this device only.
     func signOut() async throws {
+        var failure: ServiceError?
         do {
             try await serviceCall {
                 try await auth.signOut(scope: .local)
             }
         } catch let error as ServiceError {
-            // The client forgets the session before it tells the server. If it is gone, the adult
-            // is signed out and a failed request, such as when offline, is nothing to report.
-            if auth.currentSession != nil { throw error }
+            failure = error
         }
+        // The stored session decides, not the request. The client forgets it before telling the
+        // server, so a request that fails, such as when offline, is nothing to report. It also only
+        // logs a failure to delete it, which would leave the next launch signed in.
+        if auth.currentSession != nil { throw failure ?? .unexpected("session still stored") }
     }
 }
