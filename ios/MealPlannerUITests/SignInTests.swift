@@ -28,8 +28,8 @@ final class SignInTests: XCTestCase {
 
         let send = app.buttons["Email me a code"]
         XCTAssertTrue(send.waitForExistence(timeout: 10))
-        waitForAppearance(appearance)
         let top = app.staticTexts["Meal Planner"]
+        waitForAppearance(appearance, beside: top)
         let smallPrint = app.staticTexts["smallPrint"]
         capture("\(name)-start", app: app, top: top, downTo: smallPrint)
 

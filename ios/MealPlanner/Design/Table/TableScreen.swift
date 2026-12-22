@@ -1,0 +1,86 @@
+import SwiftUI
+
+/// What you read and tap on a welcome screen: a sheet at the bottom of a narrow window,
+/// a card in the middle of a wide one.
+struct TableScreen<Content: View>: View {
+    private let error: String?
+    private let content: Content
+    /// The room there is with no keyboard up, and the home indicator below it.
+    @State private var screenHeight: CGFloat = 0
+    @State private var homeIndicator: CGFloat = 0
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// `error` is what the content's `ErrorNote` says, so that a new one is scrolled into view.
+    init(error: String? = nil, @ViewBuilder content: () -> Content) {
+        self.error = error
+        self.content = content()
+    }
+
+    var body: some View {
+        GeometryReader { space in
+            // One tree for sheet and card, with only values changing: an `if` round the content
+            // would lose what was typed as the window changed shape.
+            let isCard = TableLayout.isCard(width: space.size.width)
+            let keyboardIsUp = space.size.height < screenHeight - 1
+            ScrollViewReader { scroller in
+                ScrollView {
+                    sheet(isCard: isCard, keyboardIsUp: keyboardIsUp)
+                        // The table that shows above the sheet before anything scrolls.
+                        .padding(.top, isCard ? Space.xl : typeSize.isAccessibilitySize ? 88 : Space.xl)
+                        .padding(.bottom, isCard ? Space.xl : 0)
+                        .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: isCard ? .center : .bottom)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+                // Cut off under the clock, but not above the home indicator.
+                .scrollClipDisabled()
+                .mask { Rectangle().padding(.bottom, -500) }
+                .onChange(of: error, initial: true) {
+                    guard error != nil else { return }
+                    // After the layout that puts the note there.
+                    Task { scroller.scrollTo(ErrorNote.scrollID) }
+                }
+            }
+        }
+        .background {
+            Color.clear
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { screenHeight = $0 }
+                .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { homeIndicator = $0 }
+                .ignoresSafeArea(.keyboard)
+        }
+    }
+
+    private func sheet(isCard: Bool, keyboardIsUp: Bool) -> some View {
+        let isDark = colorScheme == .dark
+        let top = isCard ? Radius.panel : Radius.sheet
+        let bottom = isCard ? Radius.panel : 0
+        // The home indicator is room enough, when there is one and no keyboard over it.
+        let sheetBottom: CGFloat = homeIndicator > 0 && !keyboardIsUp ? 0 : 20
+        return VStack(alignment: .leading, spacing: Space.l) {
+            content
+        }
+        // No wider than the Apple button can be.
+        .frame(maxWidth: 375, alignment: .leading)
+        .padding(.horizontal, isCard ? Space.xxl : 20)
+        .padding(.top, isCard ? 36 : Space.xl)
+        .padding(.bottom, isCard ? Space.xxl : sheetBottom)
+        .frame(maxWidth: isCard ? 460 : .infinity)
+        .background {
+            UnevenRoundedRectangle(
+                topLeadingRadius: top,
+                bottomLeadingRadius: bottom,
+                bottomTrailingRadius: bottom,
+                topTrailingRadius: top
+            )
+            .fill(Palette.background)
+            .shadow(
+                color: Palette.shadow.opacity(isCard ? 0.36 : isDark ? 0.5 : 0.18),
+                radius: isCard ? 30 : isDark ? 17 : 15,
+                y: isCard ? 24 : -10
+            )
+            // A sheet runs on under the home indicator, and further as it bounces.
+            .padding(.bottom, isCard ? 0 : -500)
+        }
+    }
+}

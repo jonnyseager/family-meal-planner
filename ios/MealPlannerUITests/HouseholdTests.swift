@@ -42,7 +42,7 @@ final class HouseholdTests: XCTestCase {
 
         let start = app.buttons["Start a new household"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        waitForAppearance(appearance)
+        waitForAppearance(appearance, beside: app.staticTexts["Set up your household"])
         capture("\(name)-create-or-join", app: app,
                 top: app.staticTexts["Set up your household"], downTo: app.staticTexts[help])
 
@@ -118,7 +118,7 @@ final class HouseholdTests: XCTestCase {
         let app = launch(["-signedIn", "offline"], appearance: appearance, contentSize: contentSize)
         let message = app.staticTexts["You're offline. Check your connection and try again."]
         XCTAssertTrue(message.waitForExistence(timeout: 10))
-        waitForAppearance(appearance)
+        waitForAppearance(appearance, beside: app.staticTexts["Meal Planner"])
         let again = app.buttons["Try again"]
         capture("\(name)-load-failed", app: app, top: app.staticTexts["Meal Planner"], downTo: again)
 

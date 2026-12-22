@@ -44,13 +44,47 @@ extension XCTestCase {
         return shot
     }
 
+    /// Waits for the screen behind `element` to be drawn in the appearance asked for. Sampled just
+    /// left of it, which is sheet, card or bare cloth; the edge of the screen may be a dish.
     @MainActor
-    func waitForAppearance(_ appearance: XCUIDevice.Appearance) {
+    func waitForAppearance(_ appearance: XCUIDevice.Appearance, beside element: XCUIElement) {
         let deadline = Date.now.addingTimeInterval(60)
-        while (GalleryScreenshots.edgeBrightness() < 0.5) != (appearance == .dark) {
+        while (Self.brightness(at: CGPoint(x: element.frame.minX - 6, y: element.frame.midY)) < 0.5)
+            != (appearance == .dark) {
             guard Date.now < deadline else { return XCTFail("The app did not switch appearance") }
             Thread.sleep(forTimeInterval: 1)
         }
+    }
+
+    /// Brightness, 0 to 1, of the screen at a point. Drawing the picture turns it the right way up.
+    @MainActor
+    private static func brightness(at point: CGPoint) -> CGFloat {
+        let image = XCUIScreen.main.screenshot().image
+        var rgba = [UInt8](repeating: 0, count: 4)
+        rgba.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(
+                data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return }
+            // UIKit draws from the top left, a bitmap context from the bottom left.
+            context.translateBy(x: 0, y: 1)
+            context.scaleBy(x: 1, y: -1)
+            UIGraphicsPushContext(context)
+            image.draw(at: CGPoint(x: -point.x, y: -point.y))
+            UIGraphicsPopContext()
+        }
+        return (CGFloat(rgba[0]) + CGFloat(rgba[1]) + CGFloat(rgba[2])) / (3 * 255)
+    }
+
+    /// The element is on screen, clear of the keyboard. By frames: an `ErrorNote` never counts
+    /// as hittable, even in plain view, so `reveal` is no use on one either.
+    @MainActor
+    func assertAboveKeyboard(_ element: XCUIElement, in app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.exists, "No keyboard is up")
+        XCTAssertGreaterThanOrEqual(element.frame.minY, 0, "\(element) is off the top of the screen")
+        XCTAssertLessThanOrEqual(element.frame.maxY, keyboard.frame.minY, "\(element) is behind the keyboard")
     }
 
     /// Scrolls until the element can be tapped. Drags stay above where a keyboard would be.

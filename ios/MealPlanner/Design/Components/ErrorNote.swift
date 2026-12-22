@@ -2,6 +2,9 @@ import SwiftUI
 
 /// What went wrong, under the button that was pressed. Nothing when all is well.
 struct ErrorNote: View {
+    /// What a `TableScreen` scrolls to.
+    static let scrollID = "errorNote"
+
     private let message: String?
 
     init(_ message: String?) {
@@ -20,6 +23,7 @@ struct ErrorNote: View {
             .foregroundStyle(Palette.danger)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            .id(Self.scrollID)
         }
     }
 }
