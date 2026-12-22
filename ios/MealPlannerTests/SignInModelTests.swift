@@ -171,6 +171,142 @@ struct SignInModelTests {
         #expect(await auth.calls.last == .send("other@b.co"))
     }
 
+    // MARK: Checking as soon as the code is complete
+
+    private var checks: [FakeAuth.Call] {
+        get async {
+            await auth.calls.filter { if case .verify = $0 { true } else { false } }
+        }
+    }
+
+    /// Types each value in turn, as the screen reports them.
+    private func type(_ values: String..., into model: SignInModel) async {
+        for value in values {
+            model.code = value
+            await model.codeChanged()
+        }
+    }
+
+    private func refusingModel() async -> SignInModel {
+        let model = await sentModel(code: "")
+        await auth.fail(with: ServiceError.emailCodeDoesNotWork)
+        return model
+    }
+
+    @Test func theSixthDigitChecksTheCode() async {
+        let model = await refusingModel()
+        await type("1", "12345", into: model)
+        #expect(await checks.isEmpty)
+        #expect(model.error == nil)
+        await type("123456", into: model)
+        #expect(await checks == [.verify("a@b.co", "123456")])
+        #expect(model.error == ServiceError.emailCodeDoesNotWork.message)
+    }
+
+    @Test func aPastedCodeIsChecked() async {
+        let model = await refusingModel()
+        await type("123 456", into: model)
+        #expect(await checks == [.verify("a@b.co", "123456")])
+    }
+
+    @Test func theSameDigitsAreNotTriedAgainByThemselves() async {
+        let model = await refusingModel()
+        // A space, then the field being restored, then the last digit typed again.
+        await type("123456", "123 456", "123456", "12345", "123456", into: model)
+        #expect(await checks.count == 1)
+        // Incomplete text leaves the message where it was.
+        await type("12345", into: model)
+        #expect(model.error == ServiceError.emailCodeDoesNotWork.message)
+    }
+
+    @Test func aCorrectedDigitIsChecked() async {
+        let model = await refusingModel()
+        await type("123456", "12345", "123457", into: model)
+        #expect(await checks == [.verify("a@b.co", "123456"), .verify("a@b.co", "123457")])
+    }
+
+    @Test func theButtonTriesTheSameCodeAgain() async {
+        let model = await refusingModel()
+        await type("123456", into: model)
+        await model.verify()
+        #expect(await checks.count == 2)
+    }
+
+    @Test func aCodeTriedByTheButtonIsNotTriedAgainByItself() async {
+        let model = await refusingModel()
+        model.code = "123456"
+        await model.verify()
+        await model.codeChanged()
+        #expect(await checks.count == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func typingAndTappingAtOnceChecksOnce(buttonFirst: Bool) async {
+        let model = await refusingModel()
+        model.code = "123456"
+        await auth.hold()
+        // Both are queued before either runs, as a keystroke and a tap would be.
+        let typing = { Task { _ = await model.codeChanged() } }
+        let tapping = { Task { await model.verify() } }
+        let both = buttonFirst ? [tapping(), typing()] : [typing(), tapping()]
+        await auth.waitForCall(count: 2)
+        await auth.release()
+        for task in both { await task.value }
+        #expect(await checks.count == 1)
+    }
+
+    @Test func nothingIsCheckedWhileBusy() async {
+        let model = await sentModel(code: "")
+        await auth.hold()
+        let resend = Task { await model.sendCode() }
+        await auth.waitForCall(count: 2)
+        await type("123456", into: model)
+        await auth.release()
+        await resend.value
+        #expect(await checks.isEmpty)
+    }
+
+    @Test func aNewCodeForgetsTheLastOneTried() async {
+        let model = await refusingModel()
+        await type("123456", into: model)
+        await auth.succeed()
+        await model.sendCode()
+        await auth.fail(with: ServiceError.emailCodeDoesNotWork)
+        await type("123456", into: model)
+        #expect(await checks.count == 2)
+    }
+
+    @Test func aFailedResendForgetsNothing() async {
+        let model = await refusingModel()
+        await type("123456", into: model)
+        await model.sendCode()
+        await type("123 456", into: model)
+        #expect(await checks.count == 1)
+    }
+
+    @Test func aDifferentEmailForgetsTheLastCodeTried() async {
+        let model = await refusingModel()
+        await type("123456", into: model)
+        model.useDifferentEmail()
+        await auth.succeed()
+        await model.sendCode()
+        await type("123456", into: model)
+        #expect(await checks.count == 2)
+    }
+
+    @Test func theStartOfACheckIsReportedOnce() async {
+        let model = await refusingModel()
+        var started = 0
+        model.code = "12345"
+        await model.verify { started += 1 }
+        await model.codeChanged { started += 1 }
+        #expect(started == 0)
+        model.code = "123456"
+        await model.codeChanged { started += 1 }
+        await model.codeChanged { started += 1 }
+        #expect(started == 1)
+    }
+
     // MARK: What is happening
 
     @Test func sendingAndCheckingAreShown() async {
@@ -354,6 +490,7 @@ private actor FakeAuth: AuthServicing {
     nonisolated var sessionChanges: AsyncStream<Bool> { AsyncStream { $0.finish() } }
 
     func fail(with error: any Error) { failure = error }
+    func succeed() { failure = nil }
     /// Calls made from now on wait for `release`.
     func hold() { holding = true }
     func release() {

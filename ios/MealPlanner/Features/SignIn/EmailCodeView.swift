@@ -11,6 +11,13 @@ struct EmailCodeView: View {
         SignInField("Code", text: $model.code, label: "6-digit code", isFocused: $isTypingCode)
             .textContentType(.oneTimeCode)
             .keyboardType(.numberPad)
+            .onChange(of: model.code) {
+                Task {
+                    if await model.codeChanged(whenStarted: checkStarted) {
+                        announce(model.error)
+                    }
+                }
+            }
 
         PrimaryButton(
             "Sign in",
@@ -20,7 +27,7 @@ struct EmailCodeView: View {
             // The number pad has no key to close it, and would hide an error.
             isTypingCode = false
             Task {
-                await model.verify()
+                await model.verify(whenStarted: checkStarted)
                 announce(model.error)
             }
         }
@@ -45,6 +52,12 @@ struct EmailCodeView: View {
                 model.useDifferentEmail()
             }
         }
+    }
+
+    /// The same for the button and for a code that is checked as soon as it is complete.
+    private func checkStarted() {
+        isTypingCode = false
+        announce(SignInModel.Progress.checkingCode.rawValue)
     }
 
     /// The address has its own line, and stays whole on it whenever it fits. A wider one breaks

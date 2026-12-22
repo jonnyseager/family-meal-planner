@@ -36,6 +36,7 @@ final class SignInModel {
     }
 
     private var isSending = false
+    private var lastTriedCode: String?
     private var appleButtonSchemeAtRequest = ColorScheme.light
     /// From the tap on the Apple button until Supabase has answered.
     private var isWithApple = false
@@ -64,6 +65,7 @@ final class SignInModel {
         do {
             try await auth.sendEmailCode(to: address)
             sentEmail = address
+            lastTriedCode = nil
             if isNewCode {
                 // The old code no longer works.
                 code = ""
@@ -75,7 +77,20 @@ final class SignInModel {
         }
     }
 
-    func verify() async {
+    /// Call as the code is typed, pasted or filled in. Checks it once it is complete, unless those
+    /// digits have been tried already: only the button tries the same ones again. On the iPad this
+    /// matters, as the first tap outside the pop-up number pad does no more than close it.
+    /// True if a check was made.
+    @discardableResult
+    func codeChanged(whenStarted: () -> Void = {}) async -> Bool {
+        guard stage == .codeSent, !isBusy,
+              let digits = normaliseEmailCode(code), digits != lastTriedCode else { return false }
+        await verify(whenStarted: whenStarted)
+        return true
+    }
+
+    /// Checks the code. `whenStarted` is called only if there is a complete one to send off.
+    func verify(whenStarted: () -> Void = {}) async {
         guard stage == .codeSent, !isBusy else { return }
         error = nil
         notice = nil
@@ -84,6 +99,8 @@ final class SignInModel {
             return
         }
         stage = .verifying
+        lastTriedCode = digits
+        whenStarted()
         do {
             // Stays busy on success: the root view takes over from here.
             try await auth.verifyEmailCode(email: sentEmail, code: digits)
@@ -97,6 +114,7 @@ final class SignInModel {
         guard !isBusy else { return }
         stage = .start
         code = ""
+        lastTriedCode = nil
         error = nil
         notice = nil
     }

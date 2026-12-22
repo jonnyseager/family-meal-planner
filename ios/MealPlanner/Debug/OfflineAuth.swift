@@ -15,6 +15,6 @@ struct OfflineAuth: AuthServicing {
     }
     func signOut() async throws {}
 
-    private func wait() async throws { try await Task.sleep(for: .seconds(4)) }
+    private func wait() async throws { try await Task.sleep(for: .seconds(3)) }
 }
 #endif
