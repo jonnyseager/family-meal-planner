@@ -7,18 +7,14 @@ struct MealPlannerApp: App {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-gallery") {
                 ComponentGallery()
+            } else if ProcessInfo.processInfo.arguments.contains("-signedOut") {
+                RootView(auth: OfflineAuth())
             } else {
-                placeholder
+                RootView(auth: AuthService())
             }
             #else
-            placeholder
+            RootView(auth: AuthService())
             #endif
         }
-    }
-
-    private var placeholder: some View {
-        Text("Meal Planner")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Palette.background)
     }
 }

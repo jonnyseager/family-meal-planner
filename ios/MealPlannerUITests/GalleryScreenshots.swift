@@ -71,7 +71,7 @@ final class GalleryScreenshots: XCTestCase {
 
     /// Brightness, 0 to 1, of the screen halfway down its left edge, which is bare background.
     @MainActor
-    private static func edgeBrightness() -> CGFloat {
+    static func edgeBrightness() -> CGFloat {
         guard let image = XCUIScreen.main.screenshot().image.cgImage,
               let pixel = image.cropping(to: CGRect(x: 4, y: image.height / 2, width: 1, height: 1))
         else { return 0 }
