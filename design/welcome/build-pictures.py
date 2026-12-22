@@ -76,15 +76,21 @@ def weave(folder):
 
 
 def patch(a, k):
-    """Covers a round mark on the fold with clean cloth from beside it."""
+    """Covers a round mark on the fold with clean cloth from further along it."""
+    # Measured in pixels of a 1200-wide copy of a photo, as DISHES is: about a point each on screen.
     yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]] / k
     d = np.sqrt(((xx - 328) / 72) ** 2 + ((yy - 430) / 34) ** 2)
-    m = np.clip((1.25 - d) / 0.55, 0, 1)
-    m = (m * m * (3 - 2 * m))[..., None]
-    clean = np.roll(a, (round(-6 * k), round(-165 * k)), axis=(0, 1))
-    ring = (d > 1.2) & (d < 1.7)
-    clean = clean + (a[ring].mean(0) - clean[ring].mean(0))
-    return a * (1 - m) + clean * m
+
+    def mask(solid, gone):
+        m = np.clip((gone - d) / (gone - solid), 0, 1)
+        return (m * m * (3 - 2 * m))[..., None]
+
+    clean = np.roll(a, (round(-4 * k), round(-429 * k)), axis=(0, 1))
+    light, clean_light = broad_light(a, round(6 * k)), broad_light(clean, round(6 * k))
+    # The light blends over a wide band. The weave changes over a narrow one: two weaves
+    # averaged over a wide band blur into a smudge.
+    wide, narrow = mask(0.85, 1.9), mask(1.05, 1.2)
+    return light * (1 - wide) + clean_light * wide + (a - light) * (1 - narrow) + (clean - clean_light) * narrow
 
 
 def cloth(texture, k, base, amount, low, high):
