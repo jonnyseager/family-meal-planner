@@ -21,16 +21,23 @@ struct FieldCard: View {
             .accessibilityLabel(label)
             .font(.bodyText)
             .foregroundStyle(Palette.ink)
-            .padding(.horizontal, Space.l)
+            .fieldCard(isFocused: isFocused)
+    }
+}
+
+extension View {
+    /// The card a one-line field sits on.
+    func fieldCard(isFocused: FocusState<Bool>.Binding) -> some View {
+        padding(.horizontal, Space.l)
             .padding(.vertical, Space.m)
             .frame(minHeight: 50)
-            .background(Palette.card, in: .rect(cornerRadius: Radius.chip))
+            .background(Palette.card, in: .rect(cornerRadius: Radius.card))
             .overlay {
-                RoundedRectangle(cornerRadius: Radius.chip)
-                    .strokeBorder(Palette.line)
+                RoundedRectangle(cornerRadius: Radius.card)
+                    .strokeBorder(Palette.track)
             }
             // The field itself is one line high. A tap anywhere on the card reaches it.
-            .contentShape(.rect(cornerRadius: Radius.chip))
+            .contentShape(.rect(cornerRadius: Radius.card))
             .onTapGesture { isFocused.wrappedValue = true }
     }
 }

@@ -7,6 +7,7 @@ extension Font {
     static let titleRubik = Font.custom("Rubik", size: 19, relativeTo: .title3).weight(.medium)
     static let headlineRubik = Font.custom("Rubik", size: 15, relativeTo: .subheadline).weight(.medium)
     static let figure = Font.custom("Rubik", size: 17, relativeTo: .headline).weight(.semibold)
+    static let codeFigure = Font.custom("Rubik", size: 26, relativeTo: .title).weight(.semibold)
 
     /// 17 regular.
     static let bodyText = Font.system(.body)

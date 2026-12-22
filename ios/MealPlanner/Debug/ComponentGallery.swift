@@ -10,6 +10,10 @@ struct ComponentGallery: View {
     @State private var dairy = false
     @State private var snacks = 1
     @State private var budget = 110
+    @State private var code = ""
+    @State private var wrongCode = "K7M2PQ"
+    @FocusState private var isTypingCode: Bool
+    @FocusState private var isTypingWrongCode: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let names = ["Sam", "Alex", "Mia", "Leo"]
@@ -43,6 +47,13 @@ struct ComponentGallery: View {
                 }
                 NumberStepper(value: $snacks, range: 0...3, label: "Snacks a day")
                 NumberStepper(value: $budget, range: 10...500, step: 5, label: "Weekly budget") { "£\($0)" }
+
+                heading("Code")
+                CodeField(.invite, text: $code, label: "Gallery code", isWrong: false, isFocused: $isTypingCode)
+                CodeField(
+                    .invite, text: $wrongCode, label: "Gallery wrong code", isWrong: true,
+                    isFocused: $isTypingWrongCode
+                )
 
                 heading("People")
                 HStack(spacing: Space.s) {
