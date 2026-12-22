@@ -9,7 +9,7 @@ import SwiftUI
 struct CodeField: View {
     enum Kind { case email, invite }
 
-    nonisolated private static let length = 6
+    nonisolated fileprivate static let length = 6
 
     private let kind: Kind
     @Binding private var text: String
@@ -38,10 +38,18 @@ struct CodeField: View {
     /// What the boxes can show: at most six characters.
     nonisolated static func clean(_ raw: String, for kind: Kind) -> String {
         if kind == .invite, let code = linkedCode(in: raw) { return code }
+        if kind == .email, let code = sixDigitRun(in: raw) { return code }
         // By scalar: an invisible joiner is part of one character with the digit before it.
         let kept = raw.unicodeScalars.map(Character.init)
             .filter { $0.isASCII && ($0.isNumber || kind == .invite && $0.isLetter) }
         return String(kept.prefix(length)).uppercased()
+    }
+
+    /// The first run of exactly six digits, so that another digit in a sentence is left out.
+    nonisolated private static func sixDigitRun(in raw: String) -> String? {
+        raw.unicodeScalars.split { !("0"..."9").contains($0) }
+            .first { $0.count == length }
+            .map { String($0) }
     }
 
     /// The code from an invite link anywhere in the text, as a paste may bring it.
@@ -106,7 +114,7 @@ struct CodeField: View {
 }
 
 /// A text field that cleans what arrives before showing it, and keeps the cursor at the end.
-private struct CodeTextField: UIViewRepresentable {
+struct CodeTextField: UIViewRepresentable {
     let kind: CodeField.Kind
     @Binding var text: String
     let label: String
@@ -118,7 +126,7 @@ private struct CodeTextField: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UITextField {
-        let field = UITextField()
+        let field = NoUndoTextField()
         field.delegate = context.coordinator
         field.addTarget(context.coordinator, action: #selector(Coordinator.changed), for: .editingChanged)
         field.autocorrectionType = .no
@@ -141,7 +149,10 @@ private struct CodeTextField: UIViewRepresentable {
     func updateUIView(_ field: UITextField, context: Context) {
         context.coordinator.parent = self
         let cleaned = CodeField.clean(text, for: kind)
-        if field.text != cleaned { field.text = cleaned }
+        // A space waiting for its one-tap code is left where it is.
+        if field.text != cleaned, !(cleaned.isEmpty && isAwaitingCode(field.text ?? "")) {
+            field.text = cleaned
+        }
         field.accessibilityLabel = label
         field.isEnabled = context.environment.isEnabled
         field.textColor = isDrawn ? UIColor(Palette.ink) : .clear
@@ -159,6 +170,11 @@ private struct CodeTextField: UIViewRepresentable {
         return CGSize(width: proposal.width ?? own.width, height: isDrawn ? own.height : proposal.height ?? own.height)
     }
 
+    /// An email field holding only the space iOS is reported to send ahead of a one-tap code.
+    private func isAwaitingCode(_ text: String) -> Bool {
+        kind == .email && !text.isEmpty && text.allSatisfy(\.isWhitespace)
+    }
+
     @MainActor
     final class Coordinator: NSObject, UITextFieldDelegate {
         var parent: CodeTextField
@@ -168,8 +184,17 @@ private struct CodeTextField: UIViewRepresentable {
         func textField(
             _ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String
         ) -> Bool {
-            let proposed = ((field.text ?? "") as NSString).replacingCharacters(in: range, with: string)
-            let cleaned = CodeField.clean(proposed, for: parent.kind)
+            let current = (field.text ?? "") as NSString
+            // Undo after a refused paste can ask for more than there is, which would crash.
+            guard NSMaxRange(range) <= current.length else { return false }
+            let proposed = current.replacingCharacters(in: range, with: string)
+            // Refused, a space ahead of a one-tap code would lose the code.
+            if CodeField.clean(current as String, for: parent.kind).isEmpty, parent.isAwaitingCode(proposed) {
+                return true
+            }
+            // A whole code, typed in one go or pasted, replaces what was there.
+            let arriving = CodeField.clean(string, for: parent.kind)
+            let cleaned = arriving.count == CodeField.length ? arriving : CodeField.clean(proposed, for: parent.kind)
             guard cleaned != proposed else { return true }
             if cleaned != field.text {
                 field.text = cleaned
@@ -179,7 +204,8 @@ private struct CodeTextField: UIViewRepresentable {
         }
 
         @objc func changed(_ field: UITextField) {
-            parent.text = field.text ?? ""
+            // Cleaned: a space let through ahead of a one-tap code is not part of the text.
+            parent.text = CodeField.clean(field.text ?? "", for: parent.kind)
         }
 
         // A tap puts the cursor where it lands, and Delete would then miss the last character.
@@ -195,4 +221,12 @@ private struct CodeTextField: UIViewRepresentable {
             return false
         }
     }
+}
+
+/// Without undo history: undoing a rewritten paste has been seen to crash, without asking the
+/// delegate first.
+private final class NoUndoTextField: UITextField {
+    override var undoManager: UndoManager? { nil }
+    // No three-finger swipe to undo.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 }

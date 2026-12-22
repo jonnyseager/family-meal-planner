@@ -57,12 +57,44 @@ final class CodeFieldTests: XCTestCase {
         let (app, field) = openGallery()
         // The first touch of an unfocused field only focuses it, as anywhere on iOS.
         field.tap()
+        paste(into: field, in: app)
+        assertValue(of: field, is: "K7M2PQ")
+    }
+
+    @MainActor
+    func testPastingOverAFullRow() {
+        UIPasteboard.general.string = "ABCDEF"
+        let (app, field) = openGallery()
+        field.tap()
+        field.typeText("K7M2PQ")
+        assertValue(of: field, is: "K7M2PQ")
+        paste(into: field, in: app)
+        assertValue(of: field, is: "ABCDEF")
+    }
+
+    /// A link is rewritten as it is pasted, and undoing that has crashed apps.
+    @MainActor
+    func testUndoAfterPastingALink() {
+        UIPasteboard.general.string = "mealplanner://join/K7M2PQ"
+        let (app, field) = openGallery()
+        field.tap()
+        paste(into: field, in: app)
+        assertValue(of: field, is: "K7M2PQ")
+        app.typeKey("z", modifierFlags: .command)
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(app.state, .runningForeground)
+        let value = field.value as? String ?? ""
+        XCTAssertTrue(value == "K7M2PQ" || value.isEmpty, "Undo left \(value)")
+    }
+
+    /// A long press on the focused field, then Paste.
+    @MainActor
+    private func paste(into field: XCUIElement, in app: XCUIApplication) {
         _ = waitUntilStill(field)
         field.press(forDuration: 1.2)
         let paste = app.menuItems["Paste"]
         XCTAssertTrue(paste.waitForExistence(timeout: 5), "No Paste in the menu")
         paste.tap()
-        assertValue(of: field, is: "K7M2PQ")
     }
 
     @MainActor
