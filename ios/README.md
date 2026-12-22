@@ -10,7 +10,10 @@ Native SwiftUI app for iPhone and iPad. Needs Xcode with the iOS 26 SDK or later
 
 ## Build and test
 
-Pick a simulator from `xcrun simctl list devices available`, then:
+Pick a simulator from `xcrun simctl list devices available`, then from `ios/`:
+
+    xcodebuild build -scheme MealPlanner -configuration Debug \
+      -destination 'platform=iOS Simulator,name=<device>'
 
     xcodebuild test -scheme MealPlanner \
       -destination 'platform=iOS Simulator,name=<device>' \
