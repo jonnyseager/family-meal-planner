@@ -6,8 +6,10 @@ final class HouseholdTests: XCTestCase {
     private let link = URL(string: "mealplanner://join/K7M2PQ")!
     private let help = "Joining someone? Ask them for the 6-character code from their Family tab."
 
-    override func setUp() {
+    @MainActor
+    override func setUp() async throws {
         continueAfterFailure = false
+        turnOnItsSideIfAsked()
     }
 
     @MainActor
@@ -23,6 +25,33 @@ final class HouseholdTests: XCTestCase {
     @MainActor
     func testJoinDarkAtLargestTextSize() {
         walkThrough("dark-ax5", appearance: .dark, contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    /// Joined, but the household could not be read just afterwards.
+    @MainActor
+    func testJoinedButNotReadLight() {
+        let app = launch(["-signedIn", "unread"], appearance: .light, contentSize: nil)
+        XCTAssertTrue(app.buttons["Start a new household"].waitForExistence(timeout: 10))
+        waitForAppearance(.light, beside: app.staticTexts["Set up your household"])
+
+        XCUIDevice.shared.system.open(link)
+        let code = app.textFields["Invite code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10), "The link did not open the join screen")
+        let join = app.scrollViews.buttons["Join"]
+        reveal(join, in: app)
+        join.tap()
+
+        let joined = app.staticTexts["You've joined"]
+        XCTAssertTrue(joined.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["You're offline. Check your connection and try again."].firstMatch.exists)
+        let again = app.buttons["Try again"]
+        capture("light-joined-not-read", app: app, top: joined, downTo: again)
+
+        reveal(again, in: app)
+        again.tap()
+        XCTAssertTrue(app.staticTexts["Which of these is you?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Sam"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Alex"].exists)
     }
 
     @MainActor
@@ -103,7 +132,7 @@ final class HouseholdTests: XCTestCase {
         XCTAssertTrue(app.buttons["Alex"].exists)
         XCTAssertFalse(app.buttons["Mia"].exists, "A child is offered")
         capture("\(name)-which-is-you", app: app, top: question, downTo: notListed)
-        if appearance == .light && UIDevice.current.userInterfaceIdiom == .phone {
+        if appearance == .light {
             // The traybake's rim.
             assertDish(at: CGPoint(x: 146, y: 600), in: app)
         }
@@ -190,7 +219,7 @@ final class HouseholdTests: XCTestCase {
             XCUIDevice.shared.orientation = .landscapeLeft
             _ = waitUntilStill(question)
             add(screenshot(named: "\(name)-four-adults-side-01"))
-            XCUIDevice.shared.orientation = .portrait
+            XCUIDevice.shared.orientation = restingOrientation
             _ = waitUntilStill(question)
         }
 
@@ -246,9 +275,7 @@ final class HouseholdTests: XCTestCase {
         XCTAssertTrue(question.waitForExistence(timeout: 5))
         _ = waitUntilStill(question)
         add(screenshot(named: "light-reconnecting"))
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            // The porridge's rim.
-            assertDish(at: CGPoint(x: 241, y: 507), in: app)
-        }
+        // The porridge's rim.
+        assertDish(at: CGPoint(x: 241, y: 507), in: app)
     }
 }

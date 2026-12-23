@@ -21,6 +21,21 @@ extension XCTestCase {
         return app
     }
 
+    /// The way up the device is for this run. `TEST_RUNNER_ON_ITS_SIDE=1 xcodebuild ...` runs the
+    /// screens with it on its side.
+    var restingOrientation: UIDeviceOrientation {
+        ProcessInfo.processInfo.environment["ON_ITS_SIDE"] == "1" ? .landscapeLeft : .portrait
+    }
+
+    /// Turns the device before the app is launched, if asked to, and back afterwards. Without the
+    /// environment value the device is left alone.
+    @MainActor
+    func turnOnItsSideIfAsked() {
+        guard restingOrientation != .portrait else { return }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = restingOrientation
+    }
+
     /// Waits for the element to stop moving, as it does while a keyboard arrives.
     @MainActor
     func waitUntilStill(_ element: XCUIElement) -> CGRect {
@@ -59,9 +74,13 @@ extension XCTestCase {
     /// A plate lies under `point`, given on the 393 by 852 screen that the phone's tables are drawn
     /// at: a rim, clear of food. Accessibility cannot see a dish, so this waits for the point to be
     /// clearly darker than cloth, which needs the light appearance.
+    ///
+    /// Only on a phone at least 800 points tall, where the points were read off. On a shorter
+    /// screen the rims are elsewhere, and there is bare cloth under some by design.
     @MainActor
     func assertDish(at point: CGPoint, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let screen = app.frame
+        guard UIDevice.current.userInterfaceIdiom == .phone, screen.height >= 800 else { return }
         let scaled = CGPoint(x: point.x * screen.width / 393, y: point.y * screen.height / 852)
         let deadline = Date.now.addingTimeInterval(5)
         while Self.brightness(at: scaled) >= 0.6 {

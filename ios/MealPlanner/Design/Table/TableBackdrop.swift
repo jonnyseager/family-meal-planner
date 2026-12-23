@@ -34,7 +34,8 @@ struct TableBackdrop: View {
             .clipped()
     }
 
-    /// Animated as the arrangement changes, not as the window does: then they go straight there.
+    /// Animated as the screen or its dishes change. A window that only changes size moves them
+    /// straight there.
     private func dishes(_ plates: [Plate], in size: CGSize) -> some View {
         // With Reduce Motion a plate laid for another screen is another view, so it fades in where
         // it lies instead of travelling. Behind a card it is the same for every screen.
@@ -45,7 +46,7 @@ struct TableBackdrop: View {
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .animation(Motion.spring(reduceMotion), value: Arrangement(scene: table.scene, dishes: plates.map(\.dish)))
+        .animation(Motion.spring(reduceMotion), value: Arrangement(scene: table.scene, dishes: Set(plates.map(\.dish))))
     }
 
     private func dish(_ plate: Plate) -> some View {
@@ -85,10 +86,11 @@ private struct TableShadow: ViewModifier {
     }
 }
 
-/// What is on the table, whatever size it is.
+/// What is on the table, whatever size it is. A set: a sheet and a card draw the same dishes in a
+/// different order.
 private struct Arrangement: Equatable {
     let scene: TableScene
-    let dishes: [Dish]
+    let dishes: Set<Dish>
 }
 
 /// A plate as the screen sees it: the same one moved, or a different one when `laidFor` differs.

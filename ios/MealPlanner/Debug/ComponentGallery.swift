@@ -76,6 +76,7 @@ struct ComponentGallery: View {
                 PrimaryButton("Plan my week") {}
                 PrimaryButton("Join with a code", isOutlined: true) {}
                 PrimaryButton("Plan my week", isEnabled: false) {}
+                PrimaryButton("Join with a code", isOutlined: true, isEnabled: false) {}
                 Text("End of gallery")
                     .font(.captionText)
                     .foregroundStyle(Palette.mute)

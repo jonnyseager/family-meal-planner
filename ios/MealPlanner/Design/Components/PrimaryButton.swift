@@ -38,7 +38,7 @@ struct PrimaryButton: View {
                 .overlay {
                     if isOutlined {
                         RoundedRectangle(cornerRadius: Radius.card)
-                            .strokeBorder(isEnabled ? Palette.brand : Palette.mute, lineWidth: 1.5)
+                            .strokeBorder(isEnabled ? Palette.brand : Palette.track, lineWidth: 1.5)
                     }
                 }
                 .contentShape(.rect(cornerRadius: Radius.card))
@@ -80,6 +80,7 @@ struct PressStyle: ButtonStyle {
         PrimaryButton("Plan my week") {}
         PrimaryButton("Plan my week", isEnabled: false) {}
         PrimaryButton("Join with a code", isOutlined: true) {}
+        PrimaryButton("Join with a code", isOutlined: true, isEnabled: false) {}
     }
 }
 #endif

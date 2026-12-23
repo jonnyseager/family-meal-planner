@@ -23,24 +23,15 @@ struct TableScreen<Content: View>: View {
             // would lose what was typed as the window changed shape.
             let isCard = TableLayout.isCard(width: space.size.width)
             let keyboardIsUp = space.size.height < screenHeight - 1
-            ScrollViewReader { scroller in
-                ScrollView {
-                    sheet(isCard: isCard, keyboardIsUp: keyboardIsUp)
-                        // The table that shows above the sheet before anything scrolls.
-                        .padding(.top, isCard ? Space.xl : typeSize.isAccessibilitySize ? 88 : Space.xl)
-                        .padding(.bottom, isCard ? Space.xl : 0)
-                        .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: isCard ? .center : .bottom)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                // Cut off under the clock, but not above the home indicator.
-                .scrollClipDisabled()
-                .mask { Rectangle().padding(.bottom, -500) }
-                .onChange(of: error, initial: true) {
-                    guard error != nil else { return }
-                    // After the layout that puts the note there.
-                    Task { scroller.scrollTo(ErrorNote.scrollID) }
-                }
+            ScrollView {
+                sheet(isCard: isCard, keyboardIsUp: keyboardIsUp)
+                    // The table that shows above the sheet before anything scrolls.
+                    .padding(.top, isCard ? Space.xl : typeSize.isAccessibilitySize ? 88 : Space.xl)
+                    .padding(.bottom, isCard ? Space.xl : 0)
+                    .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: isCard ? .center : .bottom)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .tableScrolling(to: error)
         }
         .background {
             Color.clear
@@ -80,6 +71,31 @@ struct TableScreen<Content: View>: View {
             )
             // A sheet runs on under the home indicator, and further as it bounces.
             .padding(.bottom, isCard ? 0 : -500)
+        }
+    }
+}
+
+extension View {
+    /// How a welcome screen's scroll view behaves: what scrolls is cut off under the clock but not
+    /// above the home indicator, and a new `error`, said by an `ErrorNote`, is scrolled into view.
+    func tableScrolling(to error: String?) -> some View {
+        modifier(TableScrolling(error: error))
+    }
+}
+
+private struct TableScrolling: ViewModifier {
+    let error: String?
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { scroller in
+            content
+                .scrollClipDisabled()
+                .mask { Rectangle().padding(.bottom, -500) }
+                .onChange(of: error, initial: true) {
+                    guard error != nil else { return }
+                    // After the layout that puts the note there.
+                    Task { scroller.scrollTo(ErrorNote.scrollID) }
+                }
         }
     }
 }

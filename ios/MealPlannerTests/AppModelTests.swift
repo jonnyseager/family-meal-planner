@@ -296,6 +296,16 @@ struct AppModelTests {
         #expect(await households.calls == [.current])
     }
 
+    @Test func aCodeThatIsTooShortIsNotSent() async {
+        let model = await needsHousehold()
+        model.showJoin()
+        model.code = "K7M"
+        await model.join()
+        #expect(model.error == ServiceError.codeDoesNotWork.message)
+        #expect(model.isCodeWrong)
+        #expect(await households.calls == [.current])
+    }
+
     @Test(arguments: [ServiceError.tooManyAttempts, .codeDoesNotWork, .offline])
     func aRefusedCodeIsExplained(failure: ServiceError) async {
         let model = await needsHousehold()
@@ -343,6 +353,7 @@ struct AppModelTests {
         model.showJoin()
         model.code = refused
         await model.join()
+        #expect(model.isCodeWrong)
         app.handle(url: link)
         model.takePendingCode()
         #expect(model.code == "K7M2PQ")

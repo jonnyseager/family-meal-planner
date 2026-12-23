@@ -7,6 +7,8 @@ import Foundation
 /// `-signedIn crowd` has just joined one with four adults, one with a long name, and linking
 /// always fails as offline. `-signedIn nolist` has just joined one whose people can't be read the
 /// first time. `-signedIn reconnects` can't read the household the first time, and then has none.
+/// `-signedIn unread` is in no household, joins with that code, and then can't read it the first
+/// time.
 /// `-holdCalls` as well holds each sign-in call until the test posts the Darwin notification
 /// `uk.familymealplanner.offline.release`, or for five minutes.
 @MainActor
@@ -30,7 +32,7 @@ actor OfflineHouseholds: HouseholdServicing {
     private let scenario: String?
     private var household: HouseholdSummary?
     private let people: [MemberSummary]
-    /// Whether the read that `nolist` and `reconnects` fail once has been tried.
+    /// Whether the read that `nolist`, `reconnects` and `unread` fail once has been tried.
     private var hasFailed = false
 
     init(scenario: String?) {
@@ -47,6 +49,8 @@ actor OfflineHouseholds: HouseholdServicing {
     func current() async throws -> HouseholdSummary? {
         if scenario == "offline" { throw ServiceError.offline }
         try failFirst(for: "reconnects")
+        // Only once there is one, so it is the read after joining that fails.
+        if household != nil { try failFirst(for: "unread") }
         return household
     }
 

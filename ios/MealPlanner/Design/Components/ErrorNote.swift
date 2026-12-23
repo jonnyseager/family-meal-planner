@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What went wrong, placed by each screen near what was being done. Nothing when all is well.
 struct ErrorNote: View {
-    /// What a `TableScreen` scrolls to.
+    /// What `tableScrolling(to:)` scrolls to.
     static let scrollID = "errorNote"
 
     private let message: String?

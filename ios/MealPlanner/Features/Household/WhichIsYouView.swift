@@ -45,33 +45,29 @@ struct WhichIsYouView: View {
             let top = isCard ? Space.xl
                 : typeSize.isAccessibilitySize ? Space.m
                 : max(92 - space.safeAreaInsets.top, Space.l)
-            ScrollViewReader { scroller in
-                ScrollView {
-                    words(isCard: isCard)
-                        // Round the words at their own width: any wider and dishes beside them would go.
-                        .wordsOnCloth()
-                        .padding(.horizontal, 20)
-                        .padding(.top, top)
-                        .padding(.bottom, Space.xl)
-                        .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: isCard ? .center : .top)
-                }
-                // A screen that fits does not move, so no dish comes and goes. There is no keyboard.
-                .scrollBounceBehavior(.basedOnSize)
-                // Cut off under the clock, but not above the home indicator.
-                .scrollClipDisabled()
-                .mask { Rectangle().padding(.bottom, -500) }
-                .onChange(of: model.error, initial: true) {
-                    guard model.error != nil else { return }
-                    // After the layout that puts the note there.
-                    Task { scroller.scrollTo(ErrorNote.scrollID) }
-                }
+            // Two places of the usual size and the room round them need 372.
+            let size: PlaceSetting.Size = isCard ? .card
+                : space.size.width < 372 && !typeSize.isAccessibilitySize ? .narrow
+                : .phone
+            ScrollView {
+                words(size: size)
+                    // Round the words at their own width: any wider and dishes beside them would go.
+                    .wordsOnCloth()
+                    .padding(.horizontal, size == .narrow ? Space.l : 20)
+                    .padding(.top, top)
+                    .padding(.bottom, Space.xl)
+                    .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: isCard ? .center : .top)
             }
+            // A screen that fits does not move, so no dish comes and goes. There is no keyboard.
+            .scrollBounceBehavior(.basedOnSize)
+            .tableScrolling(to: model.error)
         }
         .tableScene(.who)
     }
 
     @ViewBuilder
-    private func words(isCard: Bool) -> some View {
+    private func words(size: PlaceSetting.Size) -> some View {
+        let isCard = size == .card
         let isColumn = typeSize.isAccessibilitySize
         let stack = VStack(alignment: isColumn ? .leading : .center, spacing: 0) {
             ScreenTitle("Which of these is you?", isLarge: isCard)
@@ -79,9 +75,9 @@ struct WhichIsYouView: View {
 
             Group {
                 if case .loaded(let adults) = model.list {
-                    places(adults, isCard: isCard)
+                    places(adults, size: size)
                 } else {
-                    spinner(isCard: isCard)
+                    spinner(size: size)
                 }
             }
             // 44 above the coloured circles, whose ring takes 7 of it.
@@ -107,7 +103,7 @@ struct WhichIsYouView: View {
     }
 
     /// Two across with an odd one centred, or one column at accessibility sizes.
-    private func places(_ adults: [MemberSummary], isCard: Bool) -> some View {
+    private func places(_ adults: [MemberSummary], size: PlaceSetting.Size) -> some View {
         let across = typeSize.isAccessibilitySize ? 1 : 2
         let rows = stride(from: 0, to: adults.count, by: across).map {
             Array(adults[$0..<min($0 + across, adults.count)])
@@ -115,13 +111,13 @@ struct WhichIsYouView: View {
         return VStack(spacing: typeSize.isAccessibilitySize ? 20 : Space.xxl) {
             ForEach(rows, id: \.first?.id) { row in
                 HStack(alignment: .top, spacing: 20) {
-                    ForEach(row) { place($0, isCard: isCard) }
+                    ForEach(row) { place($0, size: size) }
                 }
             }
         }
     }
 
-    private func place(_ member: MemberSummary, isCard: Bool) -> some View {
+    private func place(_ member: MemberSummary, size: PlaceSetting.Size) -> some View {
         Button {
             Task {
                 await model.pick(member)
@@ -132,7 +128,7 @@ struct WhichIsYouView: View {
                 name: member.name,
                 index: member.position,
                 isBusy: model.pickingID == member.id,
-                isCard: isCard
+                size: size
             )
             .contentShape(.rect)
         }
@@ -143,8 +139,8 @@ struct WhichIsYouView: View {
     }
 
     /// As tall as a row of places, so that the pill does not jump when two adults arrive.
-    private func spinner(isCard: Bool) -> some View {
-        PlaceSetting(name: " ", index: 0, isBusy: false, isCard: isCard)
+    private func spinner(size: PlaceSetting.Size) -> some View {
+        PlaceSetting(name: " ", index: 0, isBusy: false, size: size)
             .hidden()
             .overlay {
                 ProgressView()

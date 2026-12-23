@@ -28,8 +28,8 @@ final class CreateOrJoinModel {
     private(set) var progress: Progress?
 
     var isBusy: Bool { progress != nil }
-    /// The code on screen has been refused, or is too short to be one. Not so when the try
-    /// failed for another reason.
+    /// The code on screen has been refused, or can't be one. Not so when the try failed for
+    /// another reason.
     var isCodeWrong: Bool { error == ServiceError.codeDoesNotWork.message }
     /// What VoiceOver is told after create, join or retry: the refusal, or why the household
     /// that was made or joined could not be read.

@@ -5,8 +5,10 @@ import XCTest
 /// `-signedOut` swaps in a sign-in service that never uses the network, and `-holdCalls` has it
 /// hold each call until `releaseCall`, so that the waiting is there to be seen however slow the Mac.
 final class SignInTests: XCTestCase {
-    override func setUp() {
+    @MainActor
+    override func setUp() async throws {
         continueAfterFailure = false
+        turnOnItsSideIfAsked()
     }
 
     @MainActor
