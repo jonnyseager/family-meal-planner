@@ -40,8 +40,9 @@ enum TableSpot: Equatable {
     case middle
     /// "Add a person" for up to four: under the dish.
     case underMiddle
-    /// Its circle's centre, measured from the middle of the table's top edge.
-    case at(CGPoint)
+    /// Its circle's centre, measured from the middle of the table's top edge. The sheet can cover
+    /// it, unless it `staysClear`: then the table is never too short for all of it, words included.
+    case at(CGPoint, staysClear: Bool = false)
 }
 
 extension View {
@@ -59,9 +60,9 @@ private struct OnTable: LayoutValueKey {
     let circle: CGFloat
 }
 
-/// Lays people, dishes and "Add a person" out by their `TableSpot`. No two places overlap, whatever
-/// their names and labels need: the table gets taller instead. Proposed no height, it says how short
-/// it can be.
+/// Lays people, dishes and "Add a person" out by their `TableSpot`. No two seats overlap, whatever
+/// their names and labels need: the table gets taller instead. What is `at` a point goes there, over
+/// or under anything else. Proposed no height, it says how short it can be.
 struct FamilyTable: Layout {
     /// At the table, not on this step: the seats are the same whether or not everyone is shown.
     let count: Int
@@ -126,6 +127,8 @@ struct FamilyTable: Layout {
         /// People and what is in their rows, by row. Up to four, the middle column goes its own way.
         var rows: [Int: [Item]] = [:]
         var middle: [Int: [Item]] = [:]
+        /// Where the lowest thing that stays clear of the sheet ends.
+        var clear: CGFloat = 0
 
         for (index, subview) in subviews.enumerated() {
             guard let laid = subview[OnTable.self] else { continue }
@@ -137,8 +140,11 @@ struct FamilyTable: Layout {
                 return Item(subview: index, column: column, above: radius, below: below)
             }
             switch laid.spot {
-            case .at(let centre):
+            case .at(let centre, let staysClear):
                 places[index] = Place(x: width / 2 + centre.x, top: centre.y - radius)
+                if staysClear {
+                    clear = max(clear, centre.y - radius + subview.sizeThatFits(.unspecified).height)
+                }
             case .seat(let seat):
                 rows[seat.row, default: []].append(item(column: seat.column))
             case .middle where Seating.isCrowd(count):
@@ -159,7 +165,7 @@ struct FamilyTable: Layout {
         }
         let stacks = [rows, middle].map { stack in stack.keys.sorted().compactMap { stack[$0] } }
         let least = stacks.map { Self.stack($0, from: top) }
-        let leastHeight = max(least.map(\.bottom).max() ?? 0, top) + Space.l
+        let leastHeight = max(max(least.map(\.bottom).max() ?? 0, top) + Space.l, clear + Space.s)
 
         for (index, stack) in stacks.enumerated() {
             // Room to spare goes between the rows. Everything moves down by more than the row above

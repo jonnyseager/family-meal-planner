@@ -7,6 +7,8 @@ struct SetupTable: View {
     let room: SetupRoom
     /// People are in a list on the sheet, and the table is a strip with dishes only.
     let isList: Bool
+    /// Of everyone's place.
+    let size: SetupPlace.Size
     let widestWord: CGFloat
     /// The room the bar above takes.
     let top: CGFloat
@@ -23,18 +25,24 @@ struct SetupTable: View {
         let diameter: CGFloat
     }
 
+    private struct TablePlace {
+        let person: DraftPerson
+        let size: SetupPlace.Size
+        /// The person whose details are on the sheet, on their own above it.
+        var isOnlyOne = false
+    }
+
     var body: some View {
         let people = model.draft.people
-        let size = room.placeSize(for: people.count)
         let isCrowd = Seating.isCrowd(people.count)
         FamilyTable(count: people.count, size: size, widestWord: widestWord, isCard: room.isCard, top: top) {
-            ForEach(dishes(size: size)) { laid in
+            ForEach(dishes) { laid in
                 dish(laid.thing)
                     .onTable(laid.spot, circle: laid.thing.diameter)
             }
             ForEach(seated) { laid in
-                place(laid.thing, index: people.firstIndex(of: laid.thing) ?? 0, size: size)
-                    .onTable(laid.spot, circle: size.rim)
+                place(laid.thing, index: people.firstIndex { $0.id == laid.thing.person.id } ?? 0)
+                    .onTable(laid.spot, circle: laid.thing.size.rim)
             }
             if canTapPlaces {
                 addPlace(size: size, isCrowd: isCrowd)
@@ -49,8 +57,14 @@ struct SetupTable: View {
 
     // MARK: What each step lays
 
-    private func dishes(size: SetupPlace.Size) -> [Laid<TableDish>] {
+    private var dishes: [Laid<TableDish>] {
         if isList { return strip }
+        if isPersonOnSheet {
+            return [
+                lay(.bolognese, 160 * room.scale, .at(room.point(352, 128))),
+                lay(.porridge, 116 * room.scale, .at(room.point(18, 160))),
+            ]
+        }
         // The dishes of the later steps come with those steps.
         return showsPeople ? [lay(.bolognese, size.dish, .middle)] : []
     }
@@ -76,12 +90,21 @@ struct SetupTable: View {
         }
     }
 
-    /// Everyone in their seat, or nobody.
-    private var seated: [Laid<DraftPerson>] {
-        guard showsPeople else { return [] }
+    /// Everyone in their seat, or the one person whose details are open, or nobody.
+    private var seated: [Laid<TablePlace>] {
         let people = model.draft.people
+        if isPersonOnSheet, !isList {
+            return people.filter { $0.id == model.openPersonID }.map { person in
+                Laid(
+                    id: identity(person.id.uuidString),
+                    thing: TablePlace(person: person, size: room.placeSizes(for: 1)[0], isOnlyOne: true),
+                    spot: .at(room.point(196.5, 110), staysClear: true)
+                )
+            }
+        }
+        guard showsPeople else { return [] }
         return zip(people, Seating.seats(for: people.count)).map { person, seat in
-            Laid(id: identity(person.id.uuidString), thing: person, spot: .seat(seat))
+            Laid(id: identity(person.id.uuidString), thing: TablePlace(person: person, size: size), spot: .seat(seat))
         }
     }
 
@@ -97,6 +120,8 @@ struct SetupTable: View {
     }
 
     private var isPersonOpen: Bool { model.openPersonID != nil }
+    /// A card leaves the family where they are.
+    private var isPersonOnSheet: Bool { isPersonOpen && !room.isCard }
 
     private var showsPeople: Bool {
         !isList && Self.seatsFamily(on: model.step, isPersonOpen: isPersonOpen, isCard: room.isCard)
@@ -129,17 +154,23 @@ struct SetupTable: View {
             .modifier(FadesInPlace())
     }
 
-    private func place(_ person: DraftPerson, index: Int, size: SetupPlace.Size) -> some View {
-        Button {
+    private func place(_ place: TablePlace, index: Int) -> some View {
+        let person = place.person
+        return Button {
             model.openPerson(person.id)
         } label: {
-            SetupPlace(person: person, index: index, tag: .family(person), size: size)
-                .contentShape(.rect)
+            SetupPlace(
+                person: person, index: index, tag: place.isOnlyOne ? nil : .family(person), size: place.size,
+                isBeingNamed: place.isOnlyOne
+            )
+            .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(placeDescription(person))
         .allowsHitTesting(canTapPlaces)
         .accessibilityHidden(!canTapPlaces)
+        // A seat has a width to give it. A point on the table does not: this is between the dishes.
+        .frame(width: place.isOnlyOne ? 172 * room.scale : nil)
         .modifier(FadesInPlace())
     }
 
@@ -156,12 +187,13 @@ struct SetupTable: View {
     }
 
     /// Dishes that start under the clock leave it readable. It scrolls with them, so it is wider
-    /// than the table by more than any shadow or half a dish.
+    /// than the table by more than any shadow or half a dish. An open person's plate starts just
+    /// below the clock, and is not faded.
     private var clockFade: some View {
         let clock = room.safeArea.top
         return VStack(spacing: 0) {
             LinearGradient(colors: [.black.opacity(0.15), .black], startPoint: .top, endPoint: .bottom)
-                .frame(height: clock + 16)
+                .frame(height: clock + (isList ? 16 : 0))
             Color.black
         }
         .padding(EdgeInsets(top: -clock, leading: -300, bottom: -300, trailing: -300))

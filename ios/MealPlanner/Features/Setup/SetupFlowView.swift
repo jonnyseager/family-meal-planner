@@ -2,19 +2,30 @@ import SwiftUI
 
 /// Family setup: all seven steps on one screen, so that what is on the table can slide between them.
 ///
-/// To add a step, or a person's details: a view for its words in `words`, where its sheet's top is
-/// drawn in `sheetTop`, and what is on the table in `SetupTable`.
+/// To add a step: a view for its words in `words`, where its sheet's top is drawn in `sheetTop`, and
+/// what is on the table in `SetupTable`.
 struct SetupFlowView: View {
     @State private var model: SetupModel
     /// The window with no keyboard up. Its shape must not change because there is one.
     @State private var measured: SetupRoom?
-    @State private var widestWord = WordWidth()
+    /// How wide the widest word is that anyone's place has to hold.
+    @State private var widestWord: CGFloat = 0
+    /// Everyone as they were when nobody's details were open. A name can change with every key, so
+    /// until Done it is these that decide between places and a list, and how large the places are.
+    @State private var settledPeople: [DraftPerson]
+    /// Their widest word. Measured all the time, as a new text size or window can come at any time.
+    @State private var settledWord: CGFloat = 0
     @State private var scroll = ScrollPosition(edge: .top)
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(app: AppModel) {
-        _model = State(initialValue: SetupModel(app: app))
+        self.init(model: SetupModel(app: app))
+    }
+
+    init(model: SetupModel) {
+        _model = State(initialValue: model)
+        _settledPeople = State(initialValue: model.draft.people)
     }
 
     /// What a change of is animated. Not the window: a new shape is simply there.
@@ -28,14 +39,16 @@ struct SetupFlowView: View {
         GeometryReader { space in
             let room = measured ?? SetupRoom(inside: space.size, safeArea: space.safeAreaInsets)
             let keyboardIsUp = space.size.height < room.inside.height - 1
-            let size = room.placeSize(for: model.draft.people.count)
-            let isStrip = isStrip(in: room, size: size)
+            let size = room.placeSize(
+                for: model.draft.people.count, widestWord: isPersonOpen ? settledWord : widestWord
+            )
+            let isStrip = isStrip(isCard: room.isCard, hasRoom: size != nil)
             let drawn = room.height(drawnAt: sheetTop(isStrip: isStrip))
             ScrollView {
                 // One tree for all three shapes, with only values changing: an `if` round the
                 // sheet's words would lose what was typed as an iPad was turned.
                 SetupLayout(room: room, drawn: drawn) {
-                    table(room: room, isStrip: isStrip, drawn: drawn)
+                    table(room: room, isStrip: isStrip, size: size ?? .small, drawn: drawn)
                     sheet(room: room, isStrip: isStrip, keyboardIsUp: keyboardIsUp)
                 }
                 .animation(Motion.spring(reduceMotion), value: arrangement)
@@ -43,13 +56,10 @@ struct SetupFlowView: View {
             .scrollPosition($scroll)
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
-            .tableScrolling(to: model.error, startsUnderClock: isStrip)
+            .tableScrolling(to: model.error, startsUnderClock: isStrip || isPersonOpen && !room.isCard)
             .background {
-                SetupPlace.WidestWord(people: model.draft.people, size: size)
-                    .hidden()
-                    .onGeometryChange(for: CGFloat.self, of: \.size.width) {
-                        widestWord.measure($0, isPersonOpen: isPersonOpen)
-                    }
+                measure(model.draft.people, in: room) { widestWord = $0 }
+                measure(settledPeople, in: room) { settledWord = $0 }
             }
         }
         .background {
@@ -59,8 +69,8 @@ struct SetupFlowView: View {
                 } action: { measured = $0 }
                 .ignoresSafeArea(.keyboard)
         }
-        .onChange(of: isPersonOpen) {
-            widestWord.measure(widestWord.drawn, isPersonOpen: isPersonOpen)
+        .onChange(of: isPersonOpen ? nil : model.draft.people) {
+            if let people = $1 { settledPeople = people }
         }
         // A new step, or someone's details, is read from the top.
         .onChange(of: [AnyHashable(model.step), AnyHashable(model.openPersonID)]) {
@@ -75,14 +85,23 @@ struct SetupFlowView: View {
         Arrangement(step: model.step, open: model.openPersonID, people: model.draft.people.map(\.id))
     }
 
+    private func measure(
+        _ people: [DraftPerson], in room: SetupRoom, action: @escaping (CGFloat) -> Void
+    ) -> some View {
+        SetupPlace.WidestWord(people: people, size: room.placeSizes(for: model.draft.people.count)[0])
+            .hidden()
+            .onGeometryChange(for: CGFloat.self, of: \.size.width, action: action)
+    }
+
     // MARK: The table
 
-    private func table(room: SetupRoom, isStrip: Bool, drawn: CGFloat) -> some View {
+    private func table(room: SetupRoom, isStrip: Bool, size: SetupPlace.Size, drawn: CGFloat) -> some View {
         SetupTable(
             model: model,
             room: room,
             isList: isStrip,
-            widestWord: widestWord.drawn,
+            size: size,
+            widestWord: widestWord,
             // On a card the bar is with the words.
             top: room.isCard ? Space.xl : SetupBar.top + SetupBar.height + Space.s
         )
@@ -99,13 +118,9 @@ struct SetupFlowView: View {
 
     /// Dishes only. At the accessibility text sizes that is every step, and otherwise a step with
     /// everyone round the table when a word of someone's name is too wide for a place there.
-    private func isStrip(in room: SetupRoom, size: SetupPlace.Size) -> Bool {
+    private func isStrip(isCard: Bool, hasRoom: Bool) -> Bool {
         if typeSize.isAccessibilitySize { return true }
-        guard SetupTable.seatsFamily(
-            on: model.step, isPersonOpen: isPersonOpen, isCard: room.isCard
-        ) else { return false }
-        let word = widestWord.deciding(isPersonOpen: isPersonOpen)
-        return !FamilyTable.hasRoom(for: word, size: size, across: room.tableWidth)
+        return !hasRoom && SetupTable.seatsFamily(on: model.step, isPersonOpen: isPersonOpen, isCard: isCard)
     }
 
     // MARK: The sheet
@@ -148,11 +163,8 @@ struct SetupFlowView: View {
 
     @ViewBuilder
     private func words(isList: Bool, isCard: Bool) -> some View {
-        if let id = model.openPersonID, let person = model.draft.people.first(where: { $0.id == id }) {
-            UnbuiltStep(
-                title: model.isStarting ? "Let's set up your family" : SetupPlace.name(of: person),
-                button: "Done", isEnabled: model.canClosePerson
-            ) { model.closePerson() }
+        if let id = model.openPersonID {
+            PersonDetails(model: model, id: id, isCard: isCard)
         } else {
             switch model.step {
             case .family: FamilyStep(model: model, isList: isList, isCard: isCard)
@@ -167,34 +179,13 @@ struct SetupFlowView: View {
     }
 
     private func unbuilt(_ title: String) -> some View {
-        UnbuiltStep(title: title, button: "Next", isEnabled: model.canContinue) { model.next() }
-    }
-}
-
-/// How wide the widest word is that anyone's place has to hold. While someone's details are open it
-/// can change with every key, so whether everyone has a place or is in a list goes by how wide it was
-/// before, until Done.
-struct WordWidth {
-    /// As it is now.
-    private(set) var drawn: CGFloat = 0
-    /// As it was when nobody's details were open.
-    private var settled: CGFloat = 0
-
-    mutating func measure(_ width: CGFloat, isPersonOpen: Bool) {
-        drawn = width
-        if !isPersonOpen { settled = width }
-    }
-
-    /// What decides between places and a list.
-    func deciding(isPersonOpen: Bool) -> CGFloat {
-        isPersonOpen ? settled : drawn
+        UnbuiltStep(title: title, isEnabled: model.canContinue) { model.next() }
     }
 }
 
 /// Stands in until the step is built: its title, and the way on.
 private struct UnbuiltStep: View {
     let title: String
-    let button: String
     let isEnabled: Bool
     let action: () -> Void
 
@@ -202,7 +193,7 @@ private struct UnbuiltStep: View {
         VStack(alignment: .leading, spacing: 0) {
             ScreenTitle(title, font: .questionRubik)
             Spacer(minLength: Space.xl)
-            PrimaryButton(button, isEnabled: isEnabled, action: action)
+            PrimaryButton("Next", isEnabled: isEnabled, action: action)
         }
     }
 }

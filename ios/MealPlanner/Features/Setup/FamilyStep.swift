@@ -17,7 +17,8 @@ struct FamilyStep: View {
                 list
                     .padding(.top, Space.l)
             }
-            Spacer(minLength: Space.xl)
+            // A card has no foot to push its button to, so it is given the height it is drawn with.
+            Spacer(minLength: isCard && !isList ? 2 * Space.xxl : Space.xl)
             footer
         }
     }

@@ -9,11 +9,14 @@ struct ChoiceChip: View {
     private let title: String
     @Binding private var isOn: Bool
     private let tone: Tone
+    private let isBesideField: Bool
 
-    init(_ title: String, isOn: Binding<Bool>, tone: Tone) {
+    /// `isBesideField` is as tall as a `FieldCard`, with its corners.
+    init(_ title: String, isOn: Binding<Bool>, tone: Tone, isBesideField: Bool = false) {
         self.title = title
         _isOn = isOn
         self.tone = tone
+        self.isBesideField = isBesideField
     }
 
     var body: some View {
@@ -33,19 +36,22 @@ struct ChoiceChip: View {
             .font(.calloutText)
             .padding(.horizontal, Space.l)
             .padding(.vertical, Space.s)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: 44, minHeight: isBesideField ? FieldCard.height : 44)
             .foregroundStyle(foreground)
-            .background(fill, in: .rect(cornerRadius: Radius.chip))
+            .background(fill, in: .rect(cornerRadius: radius))
             .overlay {
-                RoundedRectangle(cornerRadius: Radius.chip)
+                RoundedRectangle(cornerRadius: radius)
                     .strokeBorder(border, lineWidth: isOn ? 2 : 1)
             }
-            .contentShape(.rect(cornerRadius: Radius.chip))
+            .contentShape(.rect(cornerRadius: radius))
         }
         .buttonStyle(.plain)
-        .accessibilityValue(tone == .allergy ? "Allergy" : "")
+        // "Nuts" on its own could be something they like.
+        .accessibilityLabel(tone == .allergy ? "\(title) allergy" : title)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
+
+    private var radius: CGFloat { isBesideField ? Radius.card : Radius.chip }
 
     private var foreground: Color {
         guard isOn else { return Palette.ink }

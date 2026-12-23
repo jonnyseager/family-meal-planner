@@ -69,6 +69,8 @@ struct SetupPlace: View {
     let index: Int
     let tag: Tag?
     let size: Size
+    /// Their name is being asked for, so with none yet its line is only kept for it.
+    var isBeingNamed = false
 
     static func name(of person: DraftPerson) -> String {
         person.trimmedName.isEmpty ? "Add a name" : person.trimmedName
@@ -77,7 +79,7 @@ struct SetupPlace: View {
     var body: some View {
         VStack(spacing: 0) {
             PlateDisc(name: person.name, index: index, diameter: size.plate)
-            Text(Self.name(of: person))
+            Text(isBeingNamed && person.trimmedName.isEmpty ? " " : Self.name(of: person))
                 .font(size.nameFont)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)

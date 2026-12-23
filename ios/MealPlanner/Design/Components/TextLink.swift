@@ -4,12 +4,17 @@ import SwiftUI
 struct TextLink: View {
     private let title: String
     private let isEnabled: Bool
+    private let isDestructive: Bool
     private let progressLabel: String?
     private let action: () -> Void
 
-    init(_ title: String, isEnabled: Bool = true, progressLabel: String? = nil, action: @escaping () -> Void) {
+    init(
+        _ title: String, isEnabled: Bool = true, isDestructive: Bool = false, progressLabel: String? = nil,
+        action: @escaping () -> Void
+    ) {
         self.title = title
         self.isEnabled = isEnabled
+        self.isDestructive = isDestructive
         self.progressLabel = progressLabel
         self.action = action
     }
@@ -26,7 +31,7 @@ struct TextLink: View {
                 .showingProgress(progressLabel != nil)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(isEnabled ? Palette.brand : Palette.mute)
+        .foregroundStyle(!isEnabled ? Palette.mute : isDestructive ? Palette.danger : Palette.brand)
         .disabled(!isEnabled)
         .accessibilityLabel(progressLabel ?? title)
     }

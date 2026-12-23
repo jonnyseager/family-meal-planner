@@ -123,10 +123,19 @@ struct SetupRoom: Equatable {
         CGPoint(x: (x / 393 - 0.5) * screen.width, y: height(drawnAt: y))
     }
 
-    /// A family's places. Smaller on a short screen, and for more than four, who need three rows.
-    func placeSize(for count: Int) -> SetupPlace.Size {
+    /// A family's places, the largest first. More than four need three rows, and a short screen has
+    /// no height to spare, so they have only the smaller ones.
+    func placeSizes(for count: Int) -> [SetupPlace.Size] {
+        var sizes: [SetupPlace.Size] = [.small]
+        if !Seating.isCrowd(count), screen.height >= 700 { sizes.insert(.phone, at: 0) }
         // A card can leave a table as narrow as a phone's.
-        if isCard, tableWidth >= 500 { return .card }
-        return Seating.isCrowd(count) || screen.height < 700 ? .small : .phone
+        if isCard, tableWidth >= 500 { sizes.insert(.card, at: 0) }
+        return sizes
+    }
+
+    /// The largest places with room for the widest word anyone has, as wide as it is in the largest
+    /// of `placeSizes`. Nil when it fits in none, and everyone goes in a list.
+    func placeSize(for count: Int, widestWord: CGFloat) -> SetupPlace.Size? {
+        placeSizes(for: count).first { FamilyTable.hasRoom(for: widestWord, size: $0, across: tableWidth) }
     }
 }

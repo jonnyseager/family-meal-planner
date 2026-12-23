@@ -62,9 +62,9 @@ extension View {
         modifier(TableSheet(isCard: isCard))
     }
 
-    /// How a welcome screen's scroll view behaves: what scrolls is cut off under the clock but not
-    /// above the home indicator, and a new `error`, said by an `ErrorNote`, is scrolled into view.
-    /// `startsUnderClock` is for dishes that lie there until the screen is scrolled.
+    /// How the scroll view of a welcome screen, or of family setup, behaves: what scrolls is cut off
+    /// under the clock but not above the home indicator, and a new `error`, said by an `ErrorNote`,
+    /// is scrolled into view. `startsUnderClock` is for dishes that lie there until it is scrolled.
     func tableScrolling(to error: String?, startsUnderClock: Bool = false) -> some View {
         modifier(TableScrolling(error: error, startsUnderClock: startsUnderClock))
     }

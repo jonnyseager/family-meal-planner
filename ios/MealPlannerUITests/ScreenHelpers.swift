@@ -89,25 +89,34 @@ extension XCTestCase {
         }
     }
 
-    /// Brightness, 0 to 1, of the screen at a point. Drawing the picture turns it the right way up.
+    /// Brightness, 0 to 1, of the screen at a point.
     @MainActor
     private static func brightness(at point: CGPoint) -> CGFloat {
+        brightness(downFrom: point, points: 1)[0]
+    }
+
+    /// Brightness of each point in a line straight down the screen. Drawing the picture turns it
+    /// the right way up.
+    @MainActor
+    static func brightness(downFrom point: CGPoint, points: Int) -> [CGFloat] {
         let image = XCUIScreen.main.screenshot().image
-        var rgba = [UInt8](repeating: 0, count: 4)
+        var rgba = [UInt8](repeating: 0, count: 4 * points)
         rgba.withUnsafeMutableBytes { bytes in
             guard let context = CGContext(
-                data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                data: bytes.baseAddress, width: 1, height: points, bitsPerComponent: 8, bytesPerRow: 4,
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             ) else { return }
             // UIKit draws from the top left, a bitmap context from the bottom left.
-            context.translateBy(x: 0, y: 1)
+            context.translateBy(x: 0, y: CGFloat(points))
             context.scaleBy(x: 1, y: -1)
             UIGraphicsPushContext(context)
             image.draw(at: CGPoint(x: -point.x, y: -point.y))
             UIGraphicsPopContext()
         }
-        return (CGFloat(rgba[0]) + CGFloat(rgba[1]) + CGFloat(rgba[2])) / (3 * 255)
+        return stride(from: 0, to: rgba.count, by: 4).map { start in
+            rgba[start..<start + 3].reduce(0) { $0 + CGFloat($1) } / (3 * 255)
+        }
     }
 
     /// Waits for the keyboard to be up, wholly on screen and still. It exists from before it

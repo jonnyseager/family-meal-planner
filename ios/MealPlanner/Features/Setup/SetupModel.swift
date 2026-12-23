@@ -165,8 +165,14 @@ final class SetupModel {
         if returnsToCheck { move(to: .confirm) }
     }
 
-    private func person(_ id: DraftPerson.ID) -> DraftPerson? {
+    func person(_ id: DraftPerson.ID) -> DraftPerson? {
         draft.people.first { $0.id == id }
+    }
+
+    /// Changes one person's answers, and nobody else's. Nothing once they have gone.
+    func edit(_ id: DraftPerson.ID, _ change: (inout DraftPerson) -> Void) {
+        guard !isLocked, let index = draft.people.firstIndex(where: { $0.id == id }) else { return }
+        change(&draft.people[index])
     }
 
     /// Only one person is me, and never a child.

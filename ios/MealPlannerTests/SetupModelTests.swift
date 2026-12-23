@@ -419,6 +419,46 @@ final class SetupModelTests {
         #expect(!model.draft.people[0].isMe)
     }
 
+    @Test func editingSomeoneChangesThemAndNobodyElse() async {
+        let model = await model()
+        model.addPerson()
+        let (first, second) = (model.draft.people[0], model.draft.people[1])
+        model.edit(second.id) {
+            $0.name = "Leo"
+            $0.allergies.insert(.nuts)
+        }
+        #expect(model.draft.people == [first, DraftPerson(id: second.id, name: "Leo", allergies: [.nuts])])
+        #expect(saved == model.draft)
+        #expect(model.person(second.id)?.allergies == [.nuts])
+        // Two ticks before the screen has caught up are both kept.
+        model.edit(second.id) { $0.allergies.insert(.egg) }
+        model.edit(second.id) { $0.allergies.insert(.soy) }
+        #expect(model.person(second.id)?.allergies == [.nuts, .egg, .soy])
+    }
+
+    // Such as a field that gives back what was typed as its screen goes.
+    @Test func editingSomeoneWhoHasGoneChangesNothing() async {
+        let model = await model()
+        model.addPerson()
+        let gone = model.draft.people[0].id
+        model.removePerson(gone)
+        let before = model.draft
+        model.edit(gone) { $0.allergies = [.fish] }
+        #expect(model.draft == before)
+        #expect(model.person(gone) == nil)
+    }
+
+    @Test func aChildWhoWasMeIsNotMeOnceEdited() async {
+        let model = await model()
+        let me = model.draft.people[0].id
+        #expect(model.person(me)?.isMe == true)
+        // The age already chosen, again.
+        model.edit(me) { $0.age = .a }
+        #expect(model.person(me)?.isMe == true)
+        model.edit(me) { $0.age = .c }
+        #expect(model.person(me)?.isMe == false)
+    }
+
     // MARK: 7. Saving the draft
 
     @Test func everyChangeIsSaved() async {
@@ -723,6 +763,7 @@ final class SetupModelTests {
         model.removePerson(second)
         model.setMe(true, for: second)
         model.setMe(false, for: first)
+        model.edit(first) { $0.allergies = [.nuts] }
         model.openPerson(first)
         model.closePerson()
         model.allConfirmed = false
