@@ -41,8 +41,7 @@ struct TableScreen<Content: View>: View {
     }
 
     private func sheet(isCard: Bool, keyboardIsUp: Bool) -> some View {
-        // The home indicator is room enough, when there is one and no keyboard over it.
-        let sheetBottom: CGFloat = homeIndicator > 0 && !keyboardIsUp ? 0 : 20
+        let sheetBottom = TableLayout.sheetBottom(homeIndicator: homeIndicator, keyboardIsUp: keyboardIsUp)
         return VStack(alignment: .leading, spacing: Space.l) {
             content
         }

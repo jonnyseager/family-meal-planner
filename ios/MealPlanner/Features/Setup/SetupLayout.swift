@@ -123,19 +123,31 @@ struct SetupRoom: Equatable {
         CGPoint(x: (x / 393 - 0.5) * screen.width, y: height(drawnAt: y))
     }
 
-    /// A family's places, the largest first. More than four need three rows, and a short screen has
-    /// no height to spare, so they have only the smaller ones.
-    func placeSizes(for count: Int) -> [SetupPlace.Size] {
-        var sizes: [SetupPlace.Size] = [.small]
-        if !Seating.isCrowd(count), screen.height >= 700 { sizes.insert(.phone, at: 0) }
+    /// The sizes a family's places can be on a step, the largest first.
+    func placeSizes(for count: Int, on step: SetupStep) -> [SetupPlace.Size] {
+        // More than four need three rows, and a short screen has no height to spare.
+        let hasSmallOnly = Seating.isCrowd(count) || screen.height < 700
+        // Beside a card everyone stays as they are, whatever the step.
+        let sizes: [SetupPlace.Size] = switch isCard ? .family : step {
+        case .lunch:
+            (hasSmallOnly ? [] : [.init(plate: 92, dish: 132)]) + [.init(plate: 68, dish: 132)]
+        case .budget:
+            [.init(plate: 66, dish: 168), .init(plate: 66, dish: 128)]
+        case .family, .together, .snacks, .shop, .confirm:
+            (hasSmallOnly ? [] : [.init(plate: 84, dish: 150)]) + [.init(plate: 68, dish: 128)]
+        }
         // A card can leave a table as narrow as a phone's.
-        if isCard, tableWidth >= 500 { sizes.insert(.card, at: 0) }
-        return sizes
+        guard isCard, tableWidth >= 500 else { return sizes }
+        return [.init(plate: 128, dish: 250, lettering: .large)] + sizes
     }
 
-    /// The largest places with room for the widest word anyone has, as wide as it is in the largest
-    /// of `placeSizes`. Nil when it fits in none, and everyone goes in a list.
-    func placeSize(for count: Int, widestWord: CGFloat) -> SetupPlace.Size? {
-        placeSizes(for: count).first { FamilyTable.hasRoom(for: widestWord, size: $0, across: tableWidth) }
+    /// The largest places with room for the widest word anyone has, which is a different width in
+    /// each lettering. Nil when it fits in none.
+    func placeSize(
+        for count: Int, on step: SetupStep, widestWords: [SetupPlace.Lettering: CGFloat]
+    ) -> SetupPlace.Size? {
+        placeSizes(for: count, on: step).first {
+            FamilyTable.hasRoom(for: widestWords[$0.lettering] ?? 0, size: $0, across: tableWidth)
+        }
     }
 }

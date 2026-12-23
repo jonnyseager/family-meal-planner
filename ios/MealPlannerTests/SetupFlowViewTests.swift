@@ -40,6 +40,7 @@ final class SetupFlowViewTests {
             try await layOut(window)
             // The very same field, so its cursor and keyboard stay too.
             #expect(window.first(UITextField.self) === field, "At \(size)")
+            #expect(field.isFirstResponder, "At \(size)")
             #expect(field.text == "Sam", "At \(size)")
             #expect(model.openPersonID == me, "At \(size)")
             #expect(SetupDraft.load(from: defaults)?.people.map(\.name) == ["Sam"], "At \(size)")
@@ -66,6 +67,43 @@ final class SetupFlowViewTests {
         #expect(!hasPlates(window), "A name too long for a place did not make a list")
     }
 
+    /// Nor does anyone's plate move, as the name grows too long for its line.
+    @Test func typingANameMovesNobodysPlate() async throws {
+        let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam"), DraftPerson(name: "Alex")]))
+        let window = try host(SetupFlowView(model: model), size: CGSize(width: 700, height: 1000))
+        defer { window.isHidden = true }
+        model.openPerson(model.draft.people[0].id)
+        try await layOut(window)
+        let before = try #require(plateStart(window))
+
+        model.draft.people[0].name = "Christopherson"
+        try await layOut(window)
+        #expect(plateStart(window) == before, "Alex's plate moved while Sam's name was typed")
+
+        model.closePerson()
+        try await layOut(window)
+        #expect(hasPlates(window))
+        #expect(plateStart(window) != before, "The name has a line to itself without the plates moving")
+    }
+
+    /// Nothing of one person's details is kept for the next.
+    @Test func anotherPersonsDetailsStartAfresh() async throws {
+        let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam"), DraftPerson(name: "Alex")]))
+        let window = try host(SetupFlowView(model: model), size: CGSize(width: 400, height: 800))
+        defer { window.isHidden = true }
+        model.openPerson(model.draft.people[0].id)
+        try await layOut(window)
+        let field = try #require(window.first(UITextField.self))
+        #expect(field.becomeFirstResponder())
+
+        model.openPerson(model.draft.people[1].id)
+        try await layOut(window)
+        let other = try #require(window.first(UITextField.self))
+        #expect(other !== field)
+        #expect(other.text == "Alex")
+        #expect(!other.isFirstResponder)
+    }
+
     /// The words that everyone had before the details were opened are a new width in a new text size.
     @Test func aNewTextSizeIsMeasuredAgainWhileDetailsAreOpen() async throws {
         let model = try await model(for: SetupDraft(people: [
@@ -77,10 +115,15 @@ final class SetupFlowViewTests {
         model.openPerson(model.draft.people[1].id)
         try await layOut(window)
         #expect(hasPlates(window))
+        let field = try #require(window.first(UITextField.self))
+        #expect(field.becomeFirstResponder())
+        field.insertText("a")
 
         window.traitOverrides.preferredContentSizeCategory = .extraExtraExtraLarge
         try await layOut(window)
         #expect(!hasPlates(window), "Still going by the width in the old text size")
+        #expect(window.first(UITextField.self) === field)
+        #expect(field.isFirstResponder, "The keyboard went away")
 
         window.traitOverrides.preferredContentSizeCategory = .large
         try await layOut(window)
@@ -107,6 +150,16 @@ final class SetupFlowViewTests {
 
     /// Whether Alex has a plate on the table: there is more of its colour than a list or a dish has.
     private func hasPlates(_ window: UIWindow) -> Bool {
+        platePixels(window).reduce(0, +) > 4000
+    }
+
+    /// How far from the left Alex's plate starts.
+    private func plateStart(_ window: UIWindow) -> Int? {
+        platePixels(window).firstIndex { $0 > 30 }
+    }
+
+    /// How much of the colour of Alex's plate there is in each column.
+    private func platePixels(_ window: UIWindow) -> [Int] {
         window.overrideUserInterfaceStyle = .light
         let size = window.bounds.size
         let (width, height) = (Int(size.width), Int(size.height))
@@ -123,9 +176,11 @@ final class SetupFlowViewTests {
         }
         // `Palette.person2` in the light appearance.
         let colour = [0xDC, 0x6E, 0x33]
-        let found = stride(from: 0, to: pixels.count, by: 4).count { start in
-            (0..<3).allSatisfy { abs(Int(pixels[start + $0]) - colour[$0]) <= 3 }
+        return (0..<width).map { column in
+            (0..<height).count { row in
+                let start = (row * width + column) * 4
+                return (0..<3).allSatisfy { abs(Int(pixels[start + $0]) - colour[$0]) <= 3 }
+            }
         }
-        return found > 4000
     }
 }

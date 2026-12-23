@@ -24,6 +24,12 @@ enum TableLayout {
         width >= 600
     }
 
+    /// The room a sheet leaves under its words. The home indicator is enough, when there is one and
+    /// no keyboard over it.
+    static func sheetBottom(homeIndicator: CGFloat, keyboardIsUp: Bool) -> CGFloat {
+        homeIndicator > 0 && !keyboardIsUp ? 0 : 20
+    }
+
     /// The plates in the order they are drawn. One whose circle touches `words` is left out.
     static func plates(for scene: TableScene, in size: CGSize, clearOf words: CGRect?) -> [Plate] {
         guard scene != .loading, scene != .setup else { return [] }

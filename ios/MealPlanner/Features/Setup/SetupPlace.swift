@@ -21,36 +21,30 @@ func placeDescription(_ person: DraftPerson) -> String {
 
 /// One person's place at the family table: their plate, their name and a label.
 struct SetupPlace: View {
-    enum Size {
-        case small, phone, card
+    /// How large the words are: `large` is for a table with a card beside or under it.
+    enum Lettering: CaseIterable {
+        case usual, large
 
-        /// Of the coloured circle.
-        var plate: CGFloat {
-            switch self {
-            case .small: 68
-            case .phone: 84
-            case .card: 128
-            }
-        }
-
-        /// Of the plate, rim and all.
-        var rim: CGFloat { plate + 2 * PlateDisc.ring }
-
-        var dish: CGFloat {
-            switch self {
-            case .small: 128
-            case .phone: 150
-            case .card: 250
-            }
-        }
-
-        fileprivate var nameFont: Font {
-            .custom("Rubik", size: self == .card ? 24 : 18, relativeTo: .title).weight(.semibold)
+        var nameFont: Font {
+            .custom("Rubik", size: self == .large ? 24 : 18, relativeTo: .title).weight(.semibold)
         }
 
         fileprivate var tagFont: Font {
-            self == .card ? .wideCaptionText : .captionText
+            self == .large ? .wideCaptionText : .captionText
         }
+    }
+
+    /// How large everyone's places are, and the dish they sit round. The step and the window decide
+    /// it, in `SetupRoom.placeSizes`.
+    struct Size: Equatable {
+        /// Of the coloured circle.
+        let plate: CGFloat
+        /// Of the dish in the middle.
+        let dish: CGFloat
+        var lettering = Lettering.usual
+
+        /// Of the plate, rim and all.
+        var rim: CGFloat { plate + 2 * PlateDisc.ring }
     }
 
     /// A label under the name.
@@ -80,14 +74,14 @@ struct SetupPlace: View {
         VStack(spacing: 0) {
             PlateDisc(name: person.name, index: index, diameter: size.plate)
             Text(isBeingNamed && person.trimmedName.isEmpty ? " " : Self.name(of: person))
-                .font(size.nameFont)
+                .font(size.lettering.nameFont)
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 // 15 below the coloured circle.
                 .padding(.top, 15 - PlateDisc.ring)
             if let tag {
-                TagLabel(tag: tag, font: size.tagFont)
+                TagLabel(tag: tag, font: size.lettering.tagFont)
                     .padding(.top, 5)
             }
         }
@@ -98,15 +92,15 @@ struct SetupPlace: View {
     /// name, or a whole label.
     struct WidestWord: View {
         let people: [DraftPerson]
-        let size: Size
+        let lettering: Lettering
 
         var body: some View {
             VStack {
                 // One word to a line.
                 Text(people.flatMap { name(of: $0).split(separator: " ") }.joined(separator: "\n"))
-                    .font(size.nameFont)
+                    .font(lettering.nameFont)
                 ForEach(people) { person in
-                    if let tag = Tag.family(person) { TagLabel(tag: tag, font: size.tagFont) }
+                    if let tag = Tag.family(person) { TagLabel(tag: tag, font: lettering.tagFont) }
                 }
             }
             .fixedSize()
@@ -143,11 +137,8 @@ struct AddPlace: View {
 
     /// Of its outline.
     static func diameter(size: SetupPlace.Size, isCrowd: Bool) -> CGFloat {
-        switch size {
-        case .small: isCrowd ? 72 : 68
-        case .phone: 84
-        case .card: 116
-        }
+        if size.lettering == .large { return 116 }
+        return isCrowd ? 72 : size.plate
     }
 
     var body: some View {
@@ -162,7 +153,7 @@ struct AddPlace: View {
                 }
                 .frame(width: diameter, height: diameter)
             Text(isCrowd ? "Add" : "Add a person")
-                .font(.custom("Rubik", size: size == .card ? 20 : isCrowd ? 18 : 16, relativeTo: .title).weight(.semibold))
+                .font(.custom("Rubik", size: size.lettering == .large ? 20 : isCrowd ? 18 : 16, relativeTo: .title).weight(.semibold))
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -174,9 +165,9 @@ struct AddPlace: View {
 #if DEBUG
 #Preview {
     PreviewPair {
-        SetupPlace(person: DraftPerson(name: "Sam"), index: 0, tag: .init(text: "You"), size: .phone)
-        SetupPlace(person: DraftPerson(name: "Leo"), index: 2, tag: .init(text: "Nuts", isAllergy: true), size: .phone)
-        AddPlace(size: .phone, isCrowd: false)
+        SetupPlace(person: DraftPerson(name: "Sam"), index: 0, tag: .init(text: "You"), size: .init(plate: 84, dish: 150))
+        SetupPlace(person: DraftPerson(name: "Leo"), index: 2, tag: .init(text: "Nuts", isAllergy: true), size: .init(plate: 84, dish: 150))
+        AddPlace(size: .init(plate: 84, dish: 150), isCrowd: false)
     }
 }
 #endif

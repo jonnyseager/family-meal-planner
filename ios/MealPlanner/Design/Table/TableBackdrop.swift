@@ -51,11 +51,7 @@ struct TableBackdrop: View {
     }
 
     private func dish(_ plate: Plate) -> some View {
-        Image(decorative: plate.dish.rawValue)
-            .resizable()
-            .frame(width: plate.diameter, height: plate.diameter)
-            .clipShape(.circle)
-            .tableShadow()
+        DishPicture(dish: plate.dish, diameter: plate.diameter)
             .position(plate.centre)
             // With Reduce Motion a plate that stays is moved straight there, even by a change that
             // fades another one in or out. Inside the transition, so that the fade is left alone.
@@ -71,6 +67,20 @@ struct TableBackdrop: View {
             endPoint: .bottom
         )
         .frame(height: height)
+    }
+}
+
+/// A dish, seen from above. VoiceOver passes over it.
+struct DishPicture: View {
+    let dish: Dish
+    let diameter: CGFloat
+
+    var body: some View {
+        Image(decorative: dish.rawValue)
+            .resizable()
+            .frame(width: diameter, height: diameter)
+            .clipShape(.circle)
+            .tableShadow()
     }
 }
 

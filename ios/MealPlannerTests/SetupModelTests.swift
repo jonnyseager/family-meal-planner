@@ -419,6 +419,21 @@ final class SetupModelTests {
         #expect(!model.draft.people[0].isMe)
     }
 
+    /// Two would stop the family step with nothing on screen to say why.
+    @Test func onlyOnePersonIsMeHoweverTheyAreMarked() async {
+        SetupDraft(people: [DraftPerson(name: "Sam", isMe: true), DraftPerson(name: "Alex", isMe: true)])
+            .save(to: defaults)
+        let model = await model()
+        #expect(model.draft.people.map(\.isMe) == [true, false])
+        // Whoever was marked last is me.
+        model.draft.people[1].isMe = true
+        #expect(model.draft.people.map(\.isMe) == [false, true])
+        #expect(saved == model.draft)
+        model.edit(model.draft.people[0].id) { $0.isMe = true }
+        #expect(model.draft.people.map(\.isMe) == [true, false])
+        #expect(model.canContinue)
+    }
+
     @Test func editingSomeoneChangesThemAndNobodyElse() async {
         let model = await model()
         model.addPerson()

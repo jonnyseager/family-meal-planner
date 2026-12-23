@@ -21,7 +21,7 @@ final class SetupModel {
         get { storedDraft }
         set {
             guard !isLocked else { return }
-            let new = Self.withoutChildAsMe(newValue)
+            let new = Self.withOneMe(newValue, before: storedDraft)
             if Self.allergyCheck(new) != Self.allergyCheck(storedDraft) { isTicked = false }
             storedDraft = new
             // Holds allergy data: not once a sign-out, or the end of setup, has cleared it.
@@ -78,7 +78,7 @@ final class SetupModel {
         self.app = app
         signOutCount = app.signOutCount
         if let saved = SetupDraft.load(from: app.defaults) {
-            storedDraft = Self.withoutChildAsMe(saved)
+            storedDraft = Self.withOneMe(saved)
             isStarting = false
         } else {
             isStarting = true
@@ -179,12 +179,7 @@ final class SetupModel {
     func setMe(_ isMe: Bool, for id: DraftPerson.ID) {
         guard !isLocked, let index = draft.people.firstIndex(where: { $0.id == id }) else { return }
         guard !isMe || draft.people[index].age == .a else { return }
-        var new = draft
-        if isMe {
-            for other in new.people.indices { new.people[other].isMe = false }
-        }
-        new.people[index].isMe = isMe
-        draft = new
+        draft.people[index].isMe = isMe
     }
 
     // MARK: Finishing
@@ -228,11 +223,15 @@ final class SetupModel {
 
     // MARK: Rules
 
-    /// A child marked as me would stop the family step with nothing on screen to say why.
-    private static func withoutChildAsMe(_ draft: SetupDraft) -> SetupDraft {
+    /// A child marked as me, or a second person, would stop the family step with nothing on screen
+    /// to say why. Of two, whoever was not me before is.
+    private static func withOneMe(_ draft: SetupDraft, before: SetupDraft? = nil) -> SetupDraft {
+        let marked = draft.people.filter { $0.isMe && $0.age == .a }.map(\.id)
+        let before = before?.people.filter(\.isMe).map(\.id) ?? []
+        let me = marked.first { !before.contains($0) } ?? marked.first
         var draft = draft
-        for index in draft.people.indices where draft.people[index].age != .a {
-            draft.people[index].isMe = false
+        for index in draft.people.indices {
+            draft.people[index].isMe = draft.people[index].id == me
         }
         return draft
     }

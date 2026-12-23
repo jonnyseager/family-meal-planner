@@ -97,8 +97,8 @@ struct SetupTable: View {
             return people.filter { $0.id == model.openPersonID }.map { person in
                 Laid(
                     id: identity(person.id.uuidString),
-                    thing: TablePlace(person: person, size: room.placeSizes(for: 1)[0], isOnlyOne: true),
-                    spot: .at(room.point(196.5, 110), staysClear: true)
+                    thing: TablePlace(person: person, size: room.openPlace.size, isOnlyOne: true),
+                    spot: room.openPlace.spot
                 )
             }
         }
@@ -145,11 +145,7 @@ struct SetupTable: View {
     // MARK: How each is drawn
 
     private func dish(_ dish: TableDish) -> some View {
-        Image(decorative: dish.dish.rawValue)
-            .resizable()
-            .frame(width: dish.diameter, height: dish.diameter)
-            .clipShape(.circle)
-            .tableShadow()
+        DishPicture(dish: dish.dish, diameter: dish.diameter)
             .allowsHitTesting(false)
             .modifier(FadesInPlace())
     }
@@ -169,8 +165,8 @@ struct SetupTable: View {
         .accessibilityLabel(placeDescription(person))
         .allowsHitTesting(canTapPlaces)
         .accessibilityHidden(!canTapPlaces)
-        // A seat has a width to give it. A point on the table does not: this is between the dishes.
-        .frame(width: place.isOnlyOne ? 172 * room.scale : nil)
+        // A seat has a width to give it. A point on the table does not.
+        .frame(width: place.isOnlyOne ? room.openPlace.width : nil)
         .modifier(FadesInPlace())
     }
 
@@ -197,6 +193,14 @@ struct SetupTable: View {
             Color.black
         }
         .padding(EdgeInsets(top: -clock, leading: -300, bottom: -300, trailing: -300))
+    }
+}
+
+extension SetupRoom {
+    /// Where someone whose details are open on a sheet has their place: above it, between two dishes
+    /// and no wider than that. The sheet covers neither their plate nor their name.
+    var openPlace: (size: SetupPlace.Size, spot: TableSpot, width: CGFloat) {
+        (placeSizes(for: 1, on: .family)[0], .at(point(196.5, 110), staysClear: true), 172 * scale)
     }
 }
 

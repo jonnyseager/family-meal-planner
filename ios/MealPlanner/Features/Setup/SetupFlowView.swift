@@ -8,13 +8,14 @@ struct SetupFlowView: View {
     @State private var model: SetupModel
     /// The window with no keyboard up. Its shape must not change because there is one.
     @State private var measured: SetupRoom?
-    /// How wide the widest word is that anyone's place has to hold.
-    @State private var widestWord: CGFloat = 0
+    /// How wide the widest word is that anyone's place has to hold, in each lettering.
+    @State private var widestWords: [SetupPlace.Lettering: CGFloat] = [:]
     /// Everyone as they were when nobody's details were open. A name can change with every key, so
-    /// until Done it is these that decide between places and a list, and how large the places are.
+    /// until Done the table goes by these: nobody goes into a list, and no plate moves to the side.
+    /// The name being typed goes on to another line.
     @State private var settledPeople: [DraftPerson]
     /// Their widest word. Measured all the time, as a new text size or window can come at any time.
-    @State private var settledWord: CGFloat = 0
+    @State private var settledWords: [SetupPlace.Lettering: CGFloat] = [:]
     @State private var scroll = ScrollPosition(edge: .top)
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -39,16 +40,19 @@ struct SetupFlowView: View {
         GeometryReader { space in
             let room = measured ?? SetupRoom(inside: space.size, safeArea: space.safeAreaInsets)
             let keyboardIsUp = space.size.height < room.inside.height - 1
-            let size = room.placeSize(
-                for: model.draft.people.count, widestWord: isPersonOpen ? settledWord : widestWord
-            )
+            let count = model.draft.people.count
+            let words = isPersonOpen ? settledWords : widestWords
+            let size = room.placeSize(for: count, on: model.step, widestWords: words)
             let isStrip = isStrip(isCard: room.isCard, hasRoom: size != nil)
             let drawn = room.height(drawnAt: sheetTop(isStrip: isStrip))
             ScrollView {
                 // One tree for all three shapes, with only values changing: an `if` round the
                 // sheet's words would lose what was typed as an iPad was turned.
                 SetupLayout(room: room, drawn: drawn) {
-                    table(room: room, isStrip: isStrip, size: size ?? .small, drawn: drawn)
+                    table(
+                        room: room, isStrip: isStrip, size: size ?? room.placeSizes(for: count, on: model.step)[0],
+                        widestWords: words, drawn: drawn
+                    )
                     sheet(room: room, isStrip: isStrip, keyboardIsUp: keyboardIsUp)
                 }
                 .animation(Motion.spring(reduceMotion), value: arrangement)
@@ -58,8 +62,8 @@ struct SetupFlowView: View {
             .scrollDismissesKeyboard(.interactively)
             .tableScrolling(to: model.error, startsUnderClock: isStrip || isPersonOpen && !room.isCard)
             .background {
-                measure(model.draft.people, in: room) { widestWord = $0 }
-                measure(settledPeople, in: room) { settledWord = $0 }
+                measure(model.draft.people) { widestWords[$0] = $1 }
+                measure(settledPeople) { settledWords[$0] = $1 }
             }
         }
         .background {
@@ -85,23 +89,29 @@ struct SetupFlowView: View {
         Arrangement(step: model.step, open: model.openPersonID, people: model.draft.people.map(\.id))
     }
 
+    /// How wide their widest word is in each lettering, now and whenever it changes.
     private func measure(
-        _ people: [DraftPerson], in room: SetupRoom, action: @escaping (CGFloat) -> Void
+        _ people: [DraftPerson], action: @escaping (SetupPlace.Lettering, CGFloat) -> Void
     ) -> some View {
-        SetupPlace.WidestWord(people: people, size: room.placeSizes(for: model.draft.people.count)[0])
-            .hidden()
-            .onGeometryChange(for: CGFloat.self, of: \.size.width, action: action)
+        ForEach(SetupPlace.Lettering.allCases, id: \.self) { lettering in
+            SetupPlace.WidestWord(people: people, lettering: lettering)
+                .hidden()
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { action(lettering, $0) }
+        }
     }
 
     // MARK: The table
 
-    private func table(room: SetupRoom, isStrip: Bool, size: SetupPlace.Size, drawn: CGFloat) -> some View {
+    private func table(
+        room: SetupRoom, isStrip: Bool, size: SetupPlace.Size, widestWords: [SetupPlace.Lettering: CGFloat],
+        drawn: CGFloat
+    ) -> some View {
         SetupTable(
             model: model,
             room: room,
             isList: isStrip,
             size: size,
-            widestWord: widestWord,
+            widestWord: widestWords[size.lettering] ?? 0,
             // On a card the bar is with the words.
             top: room.isCard ? Space.xl : SetupBar.top + SetupBar.height + Space.s
         )
@@ -142,8 +152,7 @@ struct SetupFlowView: View {
 
     private func sheet(room: SetupRoom, isStrip: Bool, keyboardIsUp: Bool) -> some View {
         let isCard = room.isCard
-        // The home indicator is room enough, when there is one and no keyboard over it.
-        let sheetBottom: CGFloat = room.safeArea.bottom > 0 && !keyboardIsUp ? 0 : 20
+        let sheetBottom = TableLayout.sheetBottom(homeIndicator: room.safeArea.bottom, keyboardIsUp: keyboardIsUp)
         return VStack(alignment: .leading, spacing: 0) {
             // Beside the words, not round them.
             if isCard, !isPersonOpen {
@@ -164,7 +173,9 @@ struct SetupFlowView: View {
     @ViewBuilder
     private func words(isList: Bool, isCard: Bool) -> some View {
         if let id = model.openPersonID {
+            // Nothing of one person's, such as where the keyboard is, is kept for the next.
             PersonDetails(model: model, id: id, isCard: isCard)
+                .id(id)
         } else {
             switch model.step {
             case .family: FamilyStep(model: model, isList: isList, isCard: isCard)
