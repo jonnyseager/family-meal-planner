@@ -1,0 +1,720 @@
+import Foundation
+import Testing
+@testable import MealPlanner
+
+@MainActor
+final class SetupModelTests {
+    private let auth = FakeSessions()
+    private let households = FakeHouseholds()
+    private let suite = "SetupModelTests-\(UUID())"
+    private let defaults: UserDefaults
+    private let app: AppModel
+
+    init() {
+        defaults = UserDefaults(suiteName: suite)!
+        app = AppModel(auth: auth, households: households, defaults: defaults)
+    }
+
+    deinit {
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+    }
+
+    /// Waits for what another task does. Bounded, so a model that never does it fails the test.
+    private func eventually(_ condition: () async -> Bool) async {
+        for _ in 0..<2000 {
+            if await condition() { return }
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        Issue.record("Timed out")
+    }
+
+    /// A model for a signed-in adult whose household has nobody in it yet.
+    private func model() async -> SetupModel {
+        await households.set(household: summary(memberCount: 0))
+        let app = app
+        Task { await app.start() }
+        auth.send(true)
+        await eventually { app.phase == .setup }
+        return SetupModel(app: app, defaults: defaults)
+    }
+
+    /// Answers every question from wherever the model is, and stops on `step`.
+    private func walk(_ model: SetupModel, to step: SetupStep) {
+        for index in model.draft.people.indices where model.draft.people[index].name.isEmpty {
+            model.draft.people[index].name = "Sam"
+        }
+        model.draft.shop = model.draft.shop ?? "Tesco"
+        for _ in SetupStep.allCases where model.step.rawValue < step.rawValue { model.next() }
+        #expect(model.step == step)
+    }
+
+    /// On the last screen, ticked.
+    private func readyToFinish() async -> SetupModel {
+        let model = await model()
+        walk(model, to: .confirm)
+        model.allConfirmed = true
+        return model
+    }
+
+    /// The server now has the family.
+    private func serverHasTheFamily() async {
+        await households.set(household: summary(memberCount: 1))
+    }
+
+    private var saved: SetupDraft? { SetupDraft.load(from: defaults) }
+
+    private func signOut() async {
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+    }
+
+    // MARK: 1. Start
+
+    @Test func aNewModelStartsOnFamilyWithMeOpen() async throws {
+        let model = await model()
+        #expect(model.step == .family)
+        #expect(model.draft.people.count == 1)
+        let me = try #require(model.draft.people.first)
+        #expect(me.age == .a)
+        #expect(me.isMe)
+        #expect(me.name.isEmpty)
+        #expect(model.openPersonID == me.id)
+        #expect(!model.allConfirmed)
+        #expect(!model.isSaving)
+        #expect(!model.isSaved)
+        #expect(model.error == nil)
+    }
+
+    @Test func aSavedDraftIsReopenedOnFamilyWithNothingTickedOrOpen() async {
+        let first = await readyToFinish()
+        first.draft.people[0].allergies = [.nuts]
+        first.allConfirmed = true
+        let second = SetupModel(app: app, defaults: defaults)
+        #expect(second.draft == first.draft)
+        #expect(second.step == .family)
+        #expect(!second.allConfirmed)
+        #expect(second.openPersonID == nil)
+    }
+
+    @Test func aSavedChildMarkedAsMeLosesTheMark() async {
+        var draft = SetupDraft()
+        draft.people = [DraftPerson(name: "Ana", age: .c, isMe: true)]
+        draft.save(to: defaults)
+        let model = await model()
+        #expect(!model.draft.people[0].isMe)
+        #expect(model.canContinue)
+    }
+
+    // MARK: 2. Continuing
+
+    @Test func familyNeedsEveryoneNamed() async {
+        let model = await model()
+        #expect(!model.canContinue)
+        #expect(model.continueHint == "Everyone needs a name.")
+        model.draft.people[0].name = " \n "
+        #expect(!model.canContinue)
+        #expect(model.continueHint == "Everyone needs a name.")
+        model.draft.people[0].name = "Sam"
+        #expect(model.canContinue)
+        #expect(model.continueHint == nil)
+    }
+
+    @Test func aFamilyWithNobodyCannotGoOnAndGivesNoHint() async {
+        let model = await model()
+        model.removePerson(model.draft.people[0].id)
+        #expect(!model.canContinue)
+        #expect(model.continueHint == nil)
+    }
+
+    @Test func theShopAndBudgetStepsNeedAnAnswer() async {
+        let model = await model()
+        model.draft.people[0].name = "Sam"
+        model.next()
+        #expect(model.canContinue)
+        model.next()
+        #expect(model.canContinue)
+        model.next()
+        #expect(model.canContinue)
+        model.next()
+        #expect(model.step == .shop)
+        #expect(!model.canContinue)
+        #expect(model.continueHint == nil)
+        model.next()
+        #expect(model.step == .shop)
+        model.draft.shop = "Aldi"
+        model.next()
+        #expect(model.step == .budget)
+        for (budget, allowed) in [(9, false), (10, true), (500, true), (501, false)] {
+            model.draft.budget = budget
+            #expect(model.canContinue == allowed, "budget \(budget)")
+        }
+        model.draft.budget = nil
+        #expect(!model.canContinue)
+    }
+
+    @Test func theHintIsOnlyForTheFamilyStep() async {
+        let model = await model()
+        walk(model, to: .together)
+        model.draft.people[0].name = ""
+        #expect(model.continueHint == nil)
+    }
+
+    // MARK: 3. Next and back
+
+    @Test func nextWithABlankNameDoesNothing() async {
+        let model = await model()
+        let open = model.openPersonID
+        model.next()
+        #expect(model.step == .family)
+        #expect(model.openPersonID == open)
+    }
+
+    @Test func theStepsGoInOrderAndStopAtEitherEnd() async {
+        let model = await model()
+        model.back()
+        #expect(model.step == .family)
+        model.draft.people[0].name = "Sam"
+        model.draft.shop = "Lidl"
+        var seen = [model.step]
+        for _ in 0..<6 {
+            model.next()
+            seen.append(model.step)
+        }
+        #expect(seen == SetupStep.allCases)
+        model.allConfirmed = true
+        model.next()
+        #expect(model.step == .confirm)
+        model.back()
+        #expect(model.step == .budget)
+    }
+
+    @Test func movingClosesTheOpenPerson() async {
+        let model = await model()
+        model.draft.people[0].name = "Sam"
+        #expect(model.openPersonID != nil)
+        model.next()
+        #expect(model.openPersonID == nil)
+        model.back()
+        #expect(model.openPersonID == nil)
+    }
+
+    @Test func movingClearsTheError() async {
+        let model = await readyToFinish()
+        await households.fail(action: ServiceError.offline)
+        #expect(await model.finish() == false)
+        #expect(model.error != nil)
+        model.back()
+        #expect(model.error == nil)
+    }
+
+    // MARK: 4. Budget
+
+    @Test func theBudgetStartsAtTheSuggestion() async {
+        let model = await model()
+        model.addPerson()
+        model.draft.people[1].age = .t
+        model.draft.people[1].name = "Bo"
+        walk(model, to: .shop)
+        #expect(model.draft.budget == nil)
+        model.next()
+        #expect(model.draft.budget == 30)
+        #expect(saved?.budget == 30)
+    }
+
+    @Test func aHugeSuggestionIsHeldInsideTheRange() async {
+        let model = await model()
+        for _ in 0..<30 { model.addPerson() }
+        walk(model, to: .budget)
+        #expect(model.draft.budget == 500)
+    }
+
+    @Test func aBudgetAlreadyThereIsKept() async {
+        let model = await model()
+        walk(model, to: .budget)
+        model.draft.budget = 75
+        model.back()
+        model.next()
+        #expect(model.draft.budget == 75)
+        model.next()
+        model.back()
+        #expect(model.draft.budget == 75)
+    }
+
+    // MARK: 5. The tick
+
+    @Test func confirmingNeedsTheTick() async {
+        let model = await model()
+        walk(model, to: .confirm)
+        #expect(!model.canContinue)
+        model.allConfirmed = true
+        #expect(model.allConfirmed)
+        #expect(model.canContinue)
+        model.allConfirmed = false
+        #expect(!model.canContinue)
+    }
+
+    @Test(arguments: [SetupStep.family, .together, .lunch, .snacks, .shop, .budget])
+    func theTickCannotBeSetBeforeTheLastScreen(step: SetupStep) async {
+        let model = await model()
+        walk(model, to: step)
+        model.allConfirmed = true
+        #expect(!model.allConfirmed)
+    }
+
+    // A tick already given is not undone by the box being set again from elsewhere.
+    @Test func settingTheTickFromAnotherScreenChangesNothing() async {
+        let model = await readyToFinish()
+        model.back()
+        model.allConfirmed = true
+        #expect(model.allConfirmed)
+        model.next()
+        #expect(model.canContinue)
+    }
+
+    enum Change: CaseIterable {
+        case allergyAdded, allergyRemoved, renamed, namesSwapped, allergiesSwapped, added, removed,
+             addedToTheDraft, removedFromTheDraft
+    }
+
+    @Test(arguments: Change.allCases)
+    func aChangeToWhoHasWhichAllergyTakesTheTickAway(change: Change) async {
+        let model = await model()
+        model.addPerson()
+        model.draft.people[0].name = "Sam"
+        model.draft.people[1].name = "Bo"
+        model.draft.people[1].allergies = [.nuts]
+        walk(model, to: .confirm)
+        model.allConfirmed = true
+        switch change {
+        case .allergyAdded: model.draft.people[0].allergies.insert(.egg)
+        case .allergyRemoved: model.draft.people[1].allergies = []
+        case .renamed: model.draft.people[1].name = "Bob"
+        case .namesSwapped:
+            var draft = model.draft
+            draft.people[0].name = "Bo"
+            draft.people[1].name = "Sam"
+            model.draft = draft
+        case .allergiesSwapped:
+            var draft = model.draft
+            draft.people[0].allergies = [.nuts]
+            draft.people[1].allergies = []
+            model.draft = draft
+        case .added: model.addPerson()
+        case .removed: model.removePerson(model.draft.people[1].id)
+        case .addedToTheDraft: model.draft.people.append(DraftPerson(name: "Cy"))
+        case .removedFromTheDraft: model.draft.people.removeLast()
+        }
+        #expect(!model.allConfirmed)
+        #expect(!model.canContinue)
+    }
+
+    @Test func otherChangesLeaveTheTick() async {
+        let model = await readyToFinish()
+        model.draft.budget = 80
+        model.draft.shop = "Asda"
+        model.draft.together.lunch = true
+        model.draft.people[0].age = .o
+        model.draft.people[0].vegetarian = true
+        model.draft.people[0].dislikes = "Olives"
+        model.draft.people[0].lunchAway = true
+        model.draft.people[0].snacks = 3
+        // The same values again are not a change.
+        model.draft.people[0].name = "Sam"
+        model.draft.people[0].allergies = []
+        #expect(model.allConfirmed)
+    }
+
+    // MARK: Summary
+
+    @Test func theAllergySummaryNamesThemInOrder() {
+        #expect(allergySummary([]) == "No allergies")
+        #expect(allergySummary([.nuts, .dairy]) == "Dairy, Nuts")
+        #expect(allergySummary(Set(Allergen.allCases)) == "Gluten, Dairy, Egg, Fish, Nuts, Sesame, Soy")
+    }
+
+    // MARK: 6. People
+
+    @Test func anAddedPersonIsABlankAdultWhoIsOpen() async throws {
+        let model = await model()
+        model.addPerson()
+        #expect(model.draft.people.count == 2)
+        let added = try #require(model.draft.people.last)
+        #expect(added == DraftPerson(id: added.id))
+        #expect(!added.isMe)
+        #expect(model.openPersonID == added.id)
+    }
+
+    @Test func removingTheOpenPersonClosesThem() async {
+        let model = await model()
+        let first = model.draft.people[0].id
+        model.addPerson()
+        let second = model.draft.people[1].id
+        model.removePerson(first)
+        #expect(model.openPersonID == second)
+        model.removePerson(second)
+        #expect(model.openPersonID == nil)
+        #expect(model.draft.people.isEmpty)
+    }
+
+    @Test func openingSomeoneGoesBackToThemOnTheFamilyStep() async {
+        let model = await readyToFinish()
+        let id = model.draft.people[0].id
+        await households.fail(action: ServiceError.offline)
+        _ = await model.finish()
+        model.openPerson(id)
+        #expect(model.step == .family)
+        #expect(model.openPersonID == id)
+        #expect(model.error == nil)
+        model.openPerson(nil)
+        #expect(model.openPersonID == nil)
+        #expect(model.step == .family)
+    }
+
+    @Test func openingNobodyKnownDoesNothing() async {
+        let model = await readyToFinish()
+        model.openPerson(UUID())
+        #expect(model.step == .confirm)
+        #expect(model.openPersonID == nil)
+    }
+
+    @Test func onlyOneAdultIsMe() async {
+        let model = await model()
+        model.addPerson()
+        let (first, second) = (model.draft.people[0].id, model.draft.people[1].id)
+        model.setMe(true, for: second)
+        #expect(model.draft.people.map(\.isMe) == [false, true])
+        model.setMe(false, for: first)
+        #expect(model.draft.people.map(\.isMe) == [false, true])
+        model.setMe(false, for: second)
+        #expect(model.draft.people.map(\.isMe) == [false, false])
+    }
+
+    @Test func aChildCannotBeMe() async {
+        let model = await model()
+        model.addPerson()
+        model.draft.people[1].age = .y
+        model.setMe(true, for: model.draft.people[1].id)
+        #expect(model.draft.people.map(\.isMe) == [true, false])
+        model.setMe(true, for: UUID())
+        #expect(model.draft.people.map(\.isMe) == [true, false])
+    }
+
+    @Test func becomingAChildOrBeingMarkedClearsTheMark() async {
+        let model = await model()
+        model.draft.people[0].name = "Sam"
+        model.draft.people[0].age = .c
+        #expect(!model.draft.people[0].isMe)
+        #expect(model.canContinue)
+        model.draft.people[0].isMe = true
+        #expect(!model.draft.people[0].isMe)
+        model.draft.people.append(DraftPerson(name: "Bo", age: .t, isMe: true))
+        #expect(!model.draft.people[1].isMe)
+        #expect(saved?.people.contains(where: \.isMe) == false)
+        // Growing up again does not bring the mark back.
+        model.draft.people[0].age = .a
+        #expect(!model.draft.people[0].isMe)
+    }
+
+    // MARK: 7. Saving the draft
+
+    @Test func everyChangeIsSaved() async {
+        let model = await model()
+        model.draft.people[0].name = "Sam"
+        #expect(saved == model.draft)
+        model.draft.people[0].allergies = [.sesame]
+        #expect(saved?.people[0].allergies == [.sesame])
+        model.addPerson()
+        #expect(saved == model.draft)
+        model.removePerson(model.draft.people[1].id)
+        #expect(saved == model.draft)
+        model.setMe(false, for: model.draft.people[0].id)
+        #expect(saved == model.draft)
+        model.draft.together.breakfast = true
+        #expect(saved == model.draft)
+    }
+
+    @Test func nothingIsWrittenAfterASignOut() async {
+        let model = await model()
+        model.draft.people[0].allergies = [.nuts]
+        #expect(saved != nil)
+        await signOut()
+        #expect(saved == nil)
+        model.draft.people[0].name = "Sam"
+        model.draft.people[0].allergies = [.egg]
+        model.addPerson()
+        #expect(saved == nil)
+    }
+
+    @Test func signingBackInDoesNotLetAnOldModelWriteOrSend() async {
+        let model = await readyToFinish()
+        await signOut()
+        auth.send(true)
+        await eventually { app.phase == .setup }
+        model.draft.people[0].name = "Old"
+        #expect(saved == nil)
+        #expect(await model.finish() == false)
+        #expect(await households.sent.isEmpty)
+    }
+
+    @Test func nothingIsWrittenOnceSaved() async {
+        let model = await readyToFinish()
+        model.draft.people[0].allergies = [.nuts]
+        model.allConfirmed = true
+        await serverHasTheFamily()
+        #expect(await model.finish())
+        model.draft.people[0].name = "Alex"
+        #expect(saved == nil)
+    }
+
+    // MARK: 8. Finishing
+
+    @Test func finishingSendsWhatIsOnScreen() async throws {
+        let model = await model()
+        model.draft.people[0].name = "Sam"
+        model.draft.people[0].allergies = [.nuts, .dairy]
+        model.addPerson()
+        model.draft.people[1].name = "Bo"
+        model.draft.people[1].age = .c
+        model.draft.people[1].allergies = [.egg]
+        model.addPerson()
+        model.draft.people[2].name = "Alex"
+        model.setMe(true, for: model.draft.people[2].id)
+        walk(model, to: .confirm)
+        model.allConfirmed = true
+        let shown = model.draft
+        await serverHasTheFamily()
+        #expect(await model.finish())
+        let sent = try #require(await households.sent.first)
+        #expect(sent.memberRows() == shown.memberRows())
+        #expect(sent.memberRows().map(\.name) == ["Sam", "Bo", "Alex"])
+        #expect(sent.memberRows().map(\.allergies) == [[.dairy, .nuts], [.egg], []])
+        #expect(sent.meIndex == 2)
+        #expect(sent == shown)
+        #expect(model.isSaved)
+        #expect(!model.isSaving)
+        #expect(model.error == nil)
+        #expect(saved == nil)
+        #expect(app.phase == .ready)
+    }
+
+    @Test func finishingNeedsTheLastScreenAndTheTick() async {
+        let model = await model()
+        walk(model, to: .budget)
+        #expect(await model.finish() == false)
+        model.next()
+        #expect(await model.finish() == false)
+        model.allConfirmed = true
+        model.draft.people[0].allergies = [.fish]
+        #expect(await model.finish() == false)
+        #expect(await households.sent.isEmpty)
+        #expect(!model.isSaved)
+        #expect(saved == model.draft)
+    }
+
+    @Test func aFamilyAlreadySetUpCountsAsDone() async {
+        let model = await readyToFinish()
+        await households.fail(action: ServiceError.alreadySetUp)
+        await serverHasTheFamily()
+        #expect(await model.finish())
+        #expect(model.isSaved)
+        #expect(model.error == nil)
+        #expect(saved == nil)
+        #expect(app.phase == .ready)
+    }
+
+    @Test func aLostReplyIsPutRightByTryingAgain() async {
+        let model = await readyToFinish()
+        await households.fail(action: ServiceError.offline)
+        #expect(await model.finish() == false)
+        #expect(model.error == ServiceError.offline.message)
+        #expect(!model.isSaved)
+        #expect(!model.isSaving)
+        #expect(saved == model.draft)
+        #expect(app.phase == .setup)
+        // The server had taken it after all.
+        await households.fail(action: ServiceError.alreadySetUp)
+        await serverHasTheFamily()
+        #expect(await model.finish())
+        #expect(model.error == nil)
+        #expect(saved == nil)
+    }
+
+    @Test func anErrorIsClearedWhenATryBegins() async {
+        let model = await readyToFinish()
+        await households.fail(action: ServiceError.offline)
+        _ = await model.finish()
+        await households.fail(action: nil)
+        await households.hold()
+        let second = Task { await model.finish() }
+        await eventually { await households.sent.count == 2 }
+        #expect(model.error == nil)
+        #expect(model.isSaving)
+        await households.release()
+        await eventually { await households.heldCurrent == 1 }
+        await households.resolveCurrent(0, with: .success(summary(memberCount: 1)))
+        #expect(await second.value)
+    }
+
+    @Test func theFamilyIsSentOnceAndSavingLastsUntilTheRefreshEnds() async {
+        let model = await readyToFinish()
+        await households.hold()
+        let first = Task { await model.finish() }
+        await eventually { await households.sent.count == 1 }
+        #expect(model.isSaving)
+        #expect(await model.finish() == false)
+        await households.release()
+        await eventually { await households.heldCurrent == 1 }
+        #expect(model.isSaving)
+        #expect(model.isSaved)
+        #expect(saved == nil)
+        #expect(await model.finish() == false)
+        await households.resolveCurrent(0, with: .success(summary(memberCount: 1)))
+        #expect(await first.value)
+        #expect(!model.isSaving)
+        #expect(await households.sent.count == 1)
+    }
+
+    @Test func aFailedReadAfterSavingIsSaidAndTryingAgainOnlyReads() async {
+        let model = await readyToFinish()
+        await households.fail(current: ServiceError.offline)
+        #expect(await model.finish() == false)
+        #expect(model.isSaved)
+        #expect(!model.isSaving)
+        #expect(model.error == ServiceError.offline.message)
+        #expect(saved == nil)
+
+        // Still no good.
+        #expect(await model.finish() == false)
+        #expect(model.error == ServiceError.offline.message)
+
+        await households.fail(current: nil)
+        await serverHasTheFamily()
+        // Even with the tick gone: there is nothing left to check.
+        model.allConfirmed = false
+        #expect(await model.finish())
+        #expect(model.error == nil)
+        #expect(app.phase == .ready)
+        #expect(await households.sent.count == 1)
+    }
+
+    @Test func stayingOnSetupAfterSavingIsNeverSilent() async {
+        let model = await readyToFinish()
+        // The server still says there is nobody.
+        #expect(await model.finish() == false)
+        #expect(model.isSaved)
+        #expect(app.loadError == nil)
+        #expect(model.error == "Something went wrong. Try again.")
+        #expect(await model.finish() == false)
+        #expect(model.error == "Something went wrong. Try again.")
+        #expect(await households.sent.count == 1)
+    }
+
+    @Test func aCancelledSaveSaysNothing() async {
+        let model = await readyToFinish()
+        await households.fail(action: CancellationError())
+        #expect(await model.finish() == false)
+        #expect(model.error == nil)
+        #expect(!model.isSaved)
+        #expect(!model.isSaving)
+        #expect(saved == model.draft)
+    }
+
+    @Test func anUnknownFailureIsSaidInPlainWords() async {
+        struct Odd: Error {}
+        let model = await readyToFinish()
+        await households.fail(action: Odd())
+        #expect(await model.finish() == false)
+        #expect(model.error == "Something went wrong. Try again.")
+        #expect(saved == model.draft)
+    }
+
+    enum Reply: CaseIterable {
+        case worked, alreadySetUp, offline
+
+        var failure: ServiceError? {
+            switch self {
+            case .worked: nil
+            case .alreadySetUp: .alreadySetUp
+            case .offline: .offline
+            }
+        }
+    }
+
+    @Test(arguments: Reply.allCases)
+    func aReplyAfterASignOutChangesNothing(reply: Reply) async {
+        let model = await readyToFinish()
+        // Kept apart from the app's, which the sign-out empties, to see what the model does.
+        let own = "\(suite)-own"
+        let ownDefaults = UserDefaults(suiteName: own)!
+        defer { ownDefaults.removePersistentDomain(forName: own) }
+        model.draft.save(to: ownDefaults)
+        let apart = SetupModel(app: app, defaults: ownDefaults)
+        walk(apart, to: .confirm)
+        apart.allConfirmed = true
+        let kept = SetupDraft.load(from: ownDefaults)
+        #expect(kept != nil)
+
+        await households.fail(action: reply.failure)
+        await households.hold()
+        let finish = Task { await apart.finish() }
+        await eventually { await households.sent.count == 1 }
+        await signOut()
+        await households.release()
+        #expect(await finish.value == false)
+        #expect(apart.error == nil)
+        #expect(!apart.isSaved)
+        #expect(!apart.isSaving)
+        #expect(SetupDraft.load(from: ownDefaults) == kept)
+        #expect(saved == nil)
+    }
+
+    @Test func aSignOutDuringTheReadSaysNothing() async {
+        let model = await readyToFinish()
+        await households.hold()
+        let finish = Task { await model.finish() }
+        await eventually { await households.sent.count == 1 }
+        await households.release()
+        await eventually { await households.heldCurrent == 1 }
+        await signOut()
+        await households.resolveCurrent(0, with: .failure(ServiceError.offline))
+        #expect(await finish.value == false)
+        #expect(model.error == nil)
+        #expect(saved == nil)
+    }
+
+    // MARK: 9. Nothing changes once it is on its way
+
+    private func tryToChangePeople(_ model: SetupModel) {
+        let (first, second) = (model.draft.people[0].id, model.draft.people[1].id)
+        let before = model.draft
+        model.addPerson()
+        model.removePerson(second)
+        model.setMe(true, for: second)
+        model.setMe(false, for: first)
+        model.openPerson(first)
+        model.back()
+        model.next()
+        #expect(model.draft == before)
+        #expect(model.step == .confirm)
+        #expect(model.openPersonID == nil)
+    }
+
+    @Test func peopleCannotChangeWhileSavingOrOnceSaved() async {
+        let model = await model()
+        model.addPerson()
+        walk(model, to: .confirm)
+        model.allConfirmed = true
+        await households.hold()
+        let finish = Task { await model.finish() }
+        await eventually { await households.sent.count == 1 }
+        tryToChangePeople(model)
+        await households.release()
+        await eventually { await households.heldCurrent == 1 }
+        await households.resolveCurrent(0, with: .failure(ServiceError.offline))
+        #expect(await finish.value == false)
+        #expect(!model.isSaving)
+        #expect(model.isSaved)
+        tryToChangePeople(model)
+        #expect(saved == nil)
+    }
+}

@@ -617,7 +617,7 @@ struct AppModelTests {
 }
 
 /// Session changes sent by hand.
-private final class FakeSessions: AuthServicing {
+final class FakeSessions: AuthServicing {
     let sessionChanges: AsyncStream<Bool>
     private let continuation: AsyncStream<Bool>.Continuation
 
@@ -633,12 +633,14 @@ private final class FakeSessions: AuthServicing {
     func signOut() async throws {}
 }
 
-private actor FakeHouseholds: HouseholdServicing {
+actor FakeHouseholds: HouseholdServicing {
     enum Call: Equatable {
-        case current, create, join(String), members, linkMe(UUID)
+        case current, create, join(String), members, linkMe(UUID), finishSetup
     }
 
     private(set) var calls: [Call] = []
+    /// The drafts `finishSetup` was given, in order.
+    private(set) var sent: [SetupDraft] = []
     private var household: HouseholdSummary?
     private var people: [MemberSummary] = []
     private var currentFailure: (any Error)?
@@ -682,7 +684,10 @@ private actor FakeHouseholds: HouseholdServicing {
     func create() async throws { try await record(.create) }
     func join(code: String) async throws { try await record(.join(code)) }
     func invite() async throws -> String { "K7M2PQ" }
-    func finishSetup(_ draft: SetupDraft) async throws {}
+    func finishSetup(_ draft: SetupDraft) async throws {
+        sent.append(draft)
+        try await record(.finishSetup)
+    }
     func members() async throws -> [MemberSummary] {
         try await record(.members)
         return people
