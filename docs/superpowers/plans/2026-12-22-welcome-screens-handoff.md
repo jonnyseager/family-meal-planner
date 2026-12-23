@@ -55,7 +55,7 @@ None of these stops anyone signing in or joining.
 - If the text size is changed to one of the largest while someone is typing a code, the keyboard closes. What they typed stays.
 - On very tall windows the cloth is enlarged slightly. It still fills the screen.
 - The script that made the pictures has a few rough edges. It is run by hand, and only if the pictures change.
-- The dark mode sign-in test failed once on the iPhone when a tap on the code didn't register. It has passed three times since, and the cause is not known. Watch for it on a real iPhone.
+- The dark mode sign-in test failed once on the iPhone when a tap on the code didn't register. The cause is not known. Run five times since, it passed three times and failed twice only because the simulator hid its keyboard. Watch for it on a real iPhone.
 - The tests take the top of the keyboard to be slightly higher than it is, which only makes them stricter. None covers typing on in boxes that are already red.
 
 **How it was tested,** on the finished code (297d9e9):
