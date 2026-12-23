@@ -11,8 +11,13 @@ struct PersonChip: View {
         self.index = index
     }
 
-    /// Which of the person colours this chip uses. Wraps after the last one.
+    /// Which of the person colours this chip uses.
     var colourIndex: Int {
+        Self.colourIndex(for: index)
+    }
+
+    /// Which of the person colours someone at `index` in the family has. Wraps after the last one.
+    static func colourIndex(for index: Int) -> Int {
         let count = Palette.people.count
         return (index % count + count) % count
     }

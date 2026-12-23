@@ -13,8 +13,9 @@ struct CreateOrJoinView: View {
     var body: some View {
         // One container for all three screens, so that a link is watched for whichever is showing.
         ZStack {
-            // Not while the first read is still out: the form stays, with its button waiting.
-            if model.isIn && model.progress != .creating && model.progress != .joining {
+            // Only once a read has failed. A screen put up as this one leaves would lay its own
+            // table over the next screen's.
+            if model.isNotRead {
                 notLoaded
             } else if model.isJoining {
                 JoinCodeView(model: model)

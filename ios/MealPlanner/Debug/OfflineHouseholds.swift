@@ -4,6 +4,8 @@ import Foundation
 /// The model for a launch that must never use the network, or nil for an ordinary one.
 /// `-signedOut` shows sign-in. `-signedIn none` is an adult with no household, whose one good
 /// invite code is K7M2PQ. `-signedIn offline` can't read the household.
+/// `-signedIn crowd` has just joined one with four adults, one with a long name, and linking
+/// always fails as offline. `-signedIn nolist` has just joined one whose people can't be read.
 /// `-holdCalls` as well holds each sign-in call until the test posts the Darwin notification
 /// `uk.familymealplanner.offline.release`, or for five minutes.
 @MainActor
@@ -13,28 +15,34 @@ func offlineModel(arguments: [String]) -> AppModel? {
     let isSignedOut = arguments.contains("-signedOut")
     // UI tests pass their own arguments, and the gallery needs no backend.
     guard scenario != nil || isSignedOut || arguments.contains("-gallery") else { return nil }
-    return AppModel(
+    let app = AppModel(
         auth: OfflineAuth(isSignedIn: scenario != nil, holdsCalls: arguments.contains("-holdCalls")),
-        households: OfflineHouseholds(isOffline: scenario == "offline")
+        households: OfflineHouseholds(scenario: scenario)
     )
+    // Or an adult already in a household is taken straight to Ready.
+    if scenario == "crowd" || scenario == "nolist" { app.joinedThisSession = true }
+    return app
 }
 
 /// Stands in for the household service.
 actor OfflineHouseholds: HouseholdServicing {
-    private let isOffline: Bool
+    private let scenario: String?
     private var household: HouseholdSummary?
-    private let people = [
-        MemberSummary(id: UUID(), name: "Sam", age: .a, position: 0),
-        MemberSummary(id: UUID(), name: "Alex", age: .a, position: 1),
-        MemberSummary(id: UUID(), name: "Mia", age: .c, position: 2),
-    ]
+    private let people: [MemberSummary]
 
-    init(isOffline: Bool) {
-        self.isOffline = isOffline
+    init(scenario: String?) {
+        self.scenario = scenario
+        let names: [(String, AgeBand)] = scenario == "crowd"
+            ? [("Sam", .a), ("Alex", .a), ("Grandma and Grandad", .a), ("Mia", .a)]
+            : [("Sam", .a), ("Alex", .a), ("Mia", .c)]
+        people = names.enumerated().map { MemberSummary(id: UUID(), name: $1.0, age: $1.1, position: $0) }
+        if scenario == "crowd" || scenario == "nolist" {
+            household = HouseholdSummary(id: UUID(), name: "Our family", memberCount: names.count, myMemberID: nil)
+        }
     }
 
     func current() async throws -> HouseholdSummary? {
-        if isOffline { throw ServiceError.offline }
+        if scenario == "offline" { throw ServiceError.offline }
         return household
     }
 
@@ -47,8 +55,13 @@ actor OfflineHouseholds: HouseholdServicing {
 
     func invite() async throws -> String { "K7M2PQ" }
     func finishSetup(_ draft: SetupDraft) async throws {}
-    func members() async throws -> [MemberSummary] { people }
+    func members() async throws -> [MemberSummary] {
+        if scenario == "nolist" { throw ServiceError.offline }
+        return people
+    }
+
     func linkMe(to memberID: UUID) async throws {
+        if scenario == "crowd" { throw ServiceError.offline }
         household = summary(memberCount: people.count, myMemberID: memberID)
     }
     func leave() async throws { household = nil }

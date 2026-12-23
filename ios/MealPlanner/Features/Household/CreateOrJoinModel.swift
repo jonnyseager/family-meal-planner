@@ -21,6 +21,9 @@ final class CreateOrJoinModel {
     /// The server has put this adult in a household. Creating or joining again would be refused,
     /// so all that is left is to read it.
     private(set) var isIn = false
+    /// The household was made or joined, and reading it did not move the app on. Not the same as
+    /// `isIn` with nothing in hand, which a read that worked also is as the screen goes.
+    private(set) var isNotRead = false
     private(set) var error: String?
     private(set) var progress: Progress?
 
@@ -105,5 +108,6 @@ final class CreateOrJoinModel {
         isIn = true
         app.joinedThisSession = step == .joining
         await app.refresh()
+        isNotRead = app.phase == .needsHousehold
     }
 }

@@ -407,6 +407,7 @@ struct AppModelTests {
         model.code = "K7M2PQ"
         if joining { await model.join() } else { await model.create() }
         #expect(model.isIn)
+        #expect(model.isNotRead)
         #expect(model.error == nil)
         #expect(app.phase == .needsHousehold)
         #expect(app.loadError == ServiceError.offline.message)
@@ -456,6 +457,8 @@ struct AppModelTests {
         model.code = "K7M2PQ"
         await model.join()
         #expect(model.announcement == nil)
+        // Nor, as it leaves, a "could not be read" screen to flash up and lay its own table.
+        #expect(model.isIn && !model.isNotRead)
     }
 
     // The reply to a join that worked was lost, so it is tried again.

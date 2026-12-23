@@ -4,7 +4,6 @@ import SwiftUI
 struct TableBackdrop: View {
     let table: Table
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         // Read outside what ignores the safe area: inside, there is none to read.
@@ -50,12 +49,11 @@ struct TableBackdrop: View {
     }
 
     private func dish(_ plate: Plate) -> some View {
-        let isDark = colorScheme == .dark
-        return Image(decorative: plate.dish.rawValue)
+        Image(decorative: plate.dish.rawValue)
             .resizable()
             .frame(width: plate.diameter, height: plate.diameter)
             .clipShape(.circle)
-            .shadow(color: Palette.shadow.opacity(isDark ? 0.62 : 0.34), radius: isDark ? 17 : 15, y: isDark ? 18 : 16)
+            .tableShadow()
             .position(plate.centre)
             .transition(.opacity)
     }
@@ -68,6 +66,22 @@ struct TableBackdrop: View {
             endPoint: .bottom
         )
         .frame(height: height)
+    }
+}
+
+extension View {
+    /// The shadow of a dish, or of anything else set on the table.
+    func tableShadow() -> some View {
+        modifier(TableShadow())
+    }
+}
+
+private struct TableShadow: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let isDark = colorScheme == .dark
+        content.shadow(color: Palette.shadow.opacity(isDark ? 0.62 : 0.34), radius: isDark ? 17 : 15, y: isDark ? 18 : 16)
     }
 }
 

@@ -146,4 +146,77 @@ final class HouseholdTests: XCTestCase {
         again.tap()
         XCTAssertTrue(message.waitForExistence(timeout: 5))
     }
+
+    @MainActor
+    func testFourAdultsLight() {
+        fourAdults("light", appearance: .light)
+    }
+
+    @MainActor
+    func testFourAdultsDark() {
+        fourAdults("dark", appearance: .dark)
+    }
+
+    @MainActor
+    func testFourAdultsDarkAtLargestTextSize() {
+        fourAdults("dark-ax5", appearance: .dark, contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    /// More adults than fit beside the dishes, one with a long name, and linking fails.
+    @MainActor
+    private func fourAdults(_ name: String, appearance: XCUIDevice.Appearance, contentSize: String? = nil) {
+        let app = launch(["-signedIn", "crowd"], appearance: appearance, contentSize: contentSize)
+        let question = app.staticTexts["Which of these is you?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 10))
+        let people = ["Sam", "Alex", "Grandma and Grandad", "Mia"].map { app.buttons[$0] }
+        for person in people {
+            XCTAssertTrue(person.waitForExistence(timeout: 5), "\(person) is missing")
+        }
+        waitForAppearance(appearance, beside: question)
+        let notListed = app.buttons["I'm not on the list"]
+        capture("\(name)-four-adults", app: app, top: question, downTo: notListed)
+
+        for person in people {
+            reveal(person, in: app)
+        }
+        reveal(notListed, in: app)
+
+        if UIDevice.current.userInterfaceIdiom == .pad && name == "light" {
+            addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+            XCUIDevice.shared.orientation = .landscapeLeft
+            _ = waitUntilStill(question)
+            add(screenshot(named: "\(name)-four-adults-side-01"))
+            XCUIDevice.shared.orientation = .portrait
+            _ = waitUntilStill(question)
+        }
+
+        let alex = people[1]
+        reveal(alex, in: app)
+        alex.tap()
+        let failed = app.staticTexts["You're offline. Check your connection and try again."].firstMatch
+        XCTAssertTrue(failed.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.frame.contains(waitUntilStill(failed)), "The new error was not scrolled into view")
+        bringOnScreen(failed, in: app)
+        add(screenshot(named: "\(name)-four-adults-error-01"))
+    }
+
+    @MainActor
+    func testListFailedLight() {
+        let app = launch(["-signedIn", "nolist"], appearance: .light, contentSize: nil)
+        let message = app.staticTexts["You're offline. Check your connection and try again."].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        let question = app.staticTexts["Which of these is you?"]
+        waitForAppearance(.light, beside: question)
+        let again = app.buttons["Try again"]
+        let notListed = app.buttons["I'm not on the list"]
+        capture("light-list-failed", app: app, top: question, downTo: notListed)
+
+        reveal(again, in: app)
+        again.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+
+        reveal(notListed, in: app)
+        notListed.tap()
+        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 5))
+    }
 }

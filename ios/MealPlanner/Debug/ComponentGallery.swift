@@ -64,6 +64,9 @@ struct ComponentGallery: View {
                 // Names repeat to show all eight colours.
                 PersonChips(people: Self.people(Self.names + Self.names))
 
+                heading("Places")
+                places
+
                 heading("Type")
                 type
 
@@ -116,6 +119,18 @@ struct ComponentGallery: View {
             .fixedSize(horizontal: false, vertical: true)
             MealCard(style: .hero, title: "Chicken and veg traybake", meal: "Dinner", people: family, imageURL: nil)
         }
+    }
+
+    /// Two places at a table, one of them being linked.
+    private var places: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.l))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+        return layout {
+            PlaceSetting(name: "Sam", index: 0, isBusy: false)
+            PlaceSetting(name: "Alex", index: 1, isBusy: true)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var type: some View {

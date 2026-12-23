@@ -68,7 +68,7 @@ extension View {
 }
 
 /// Dims while pressed only. The plain style also fades a disabled label until it is hard to read.
-private struct PressStyle: ButtonStyle {
+struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.8 : 1)
     }

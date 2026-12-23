@@ -1,35 +1,22 @@
 import SwiftUI
 
-/// Asks an adult who has just joined which person in the family they are.
+/// Asks an adult who has just joined which person in the family they are. The one welcome screen
+/// with no sheet: the adults are places laid straight on the cloth.
 struct WhichIsYouView: View {
     @State private var model: WhichIsYouModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(app: AppModel) {
         _model = State(initialValue: WhichIsYouModel(app: app))
     }
 
     var body: some View {
-        CentredScreen {
-            ScreenTitle("Which of these is you?")
-
-            switch model.list {
-            case .loading:
-                ProgressView()
-                    .tint(Palette.mute)
-                    .accessibilityLabel("Loading")
-                    .frame(maxWidth: .infinity, minHeight: 50)
-            case .failed(let message):
-                ErrorNote(message)
-                PrimaryButton("Try again", action: load)
-            case .loaded(let adults):
-                VStack(spacing: Space.s) {
-                    ForEach(adults) { row($0) }
-                }
-                ErrorNote(model.error)
-            }
-
-            TextLink("I'm not on the list", isEnabled: model.pickingID == nil) {
-                model.notOnList()
+        // One container for every state, so that the list is loaded once.
+        ZStack {
+            if case .failed(let message) = model.list {
+                notLoaded(message)
+            } else {
+                onTheCloth
             }
         }
         .task {
@@ -38,37 +25,154 @@ struct WhichIsYouView: View {
         }
     }
 
-    private func row(_ member: MemberSummary) -> some View {
+    private func notLoaded(_ message: String) -> some View {
+        TableScreen(error: message) {
+            ScreenTitle("Which of these is you?")
+            ErrorNote(message)
+            PrimaryButton("Try again", action: load)
+            TextLink("I'm not on the list") {
+                model.notOnList()
+            }
+        }
+        .tableScene(.signIn)
+    }
+
+    private var onTheCloth: some View {
+        GeometryReader { space in
+            let isCard = TableLayout.isCard(width: space.size.width)
+            // On a phone the title starts 92 points down the screen. At accessibility sizes the
+            // room is wanted, so it starts just under the safe area.
+            let top = isCard ? Space.xl
+                : typeSize.isAccessibilitySize ? Space.m
+                : max(92 - space.safeAreaInsets.top, Space.l)
+            ScrollViewReader { scroller in
+                ScrollView {
+                    words(isCard: isCard)
+                        // Round the words at their own width: any wider and dishes beside them would go.
+                        .wordsOnCloth()
+                        .padding(.horizontal, 20)
+                        .padding(.top, top)
+                        .padding(.bottom, Space.xl)
+                        .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: isCard ? .center : .top)
+                }
+                // A screen that fits does not move, so no dish comes and goes. There is no keyboard.
+                .scrollBounceBehavior(.basedOnSize)
+                // Cut off under the clock, but not above the home indicator.
+                .scrollClipDisabled()
+                .mask { Rectangle().padding(.bottom, -500) }
+                .onChange(of: model.error, initial: true) {
+                    guard model.error != nil else { return }
+                    // After the layout that puts the note there.
+                    Task { scroller.scrollTo(ErrorNote.scrollID) }
+                }
+            }
+        }
+        .tableScene(.who)
+    }
+
+    @ViewBuilder
+    private func words(isCard: Bool) -> some View {
+        let isColumn = typeSize.isAccessibilitySize
+        let stack = VStack(alignment: isColumn ? .leading : .center, spacing: 0) {
+            ScreenTitle("Which of these is you?", isLarge: isCard)
+                .multilineTextAlignment(isColumn ? .leading : .center)
+
+            Group {
+                if case .loaded(let adults) = model.list {
+                    places(adults, isCard: isCard)
+                } else {
+                    spinner(isCard: isCard)
+                }
+            }
+            // 44 above the coloured circles, whose ring takes 7 of it.
+            .padding(.top, 37)
+
+            if let error = model.error {
+                // On its own panel: red on cloth is not a checked pair.
+                ErrorNote(error)
+                    .padding(Space.l)
+                    .background(Palette.background, in: .rect(cornerRadius: Radius.card))
+                    .frame(maxWidth: 375)
+                    .padding(.top, Space.xl)
+            }
+
+            notOnListPill
+                .padding(.top, model.error == nil ? 38 : Space.l)
+        }
+        if isColumn {
+            stack.frame(maxWidth: isCard ? 460 : 375, alignment: .leading)
+        } else {
+            stack
+        }
+    }
+
+    /// Two across with an odd one centred, or one column at accessibility sizes.
+    private func places(_ adults: [MemberSummary], isCard: Bool) -> some View {
+        let across = typeSize.isAccessibilitySize ? 1 : 2
+        let rows = stride(from: 0, to: adults.count, by: across).map {
+            Array(adults[$0..<min($0 + across, adults.count)])
+        }
+        return VStack(spacing: typeSize.isAccessibilitySize ? 20 : Space.xxl) {
+            ForEach(rows, id: \.first?.id) { row in
+                HStack(alignment: .top, spacing: 20) {
+                    ForEach(row) { place($0, isCard: isCard) }
+                }
+            }
+        }
+    }
+
+    private func place(_ member: MemberSummary, isCard: Bool) -> some View {
         Button {
             Task {
                 await model.pick(member)
                 announce(model.error)
             }
         } label: {
-            HStack(spacing: Space.m) {
-                PersonChip(name: member.name, index: member.position)
-                Text(member.name)
-                    .font(.bodyText)
-                    .foregroundStyle(Palette.ink)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, Space.l)
-            .padding(.vertical, Space.m)
-            .frame(minHeight: 50)
-            .showingProgress(model.pickingID == member.id)
-            .background(Palette.card, in: .rect(cornerRadius: Radius.chip))
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.chip)
-                    .strokeBorder(Palette.line)
-            }
-            .contentShape(.rect(cornerRadius: Radius.chip))
+            PlaceSetting(
+                name: member.name,
+                index: member.position,
+                isBusy: model.pickingID == member.id,
+                isCard: isCard
+            )
+            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .disabled(model.pickingID != nil)
         // The name once, not the initial's and then the text's.
         .accessibilityLabel(model.label(for: member))
+    }
+
+    /// As tall as a row of places, so that the pill does not jump when two adults arrive.
+    private func spinner(isCard: Bool) -> some View {
+        PlaceSetting(name: " ", index: 0, isBusy: false, isCard: isCard)
+            .hidden()
+            .overlay {
+                ProgressView()
+                    .tint(Palette.ink)
+                    .accessibilityLabel("Loading")
+            }
+    }
+
+    private var notOnListPill: some View {
+        let isColumn = typeSize.isAccessibilitySize
+        let isEnabled = model.pickingID == nil
+        return Button {
+            model.notOnList()
+        } label: {
+            Text("I'm not on the list")
+                .font(.bodyText.weight(.semibold))
+                .multilineTextAlignment(isColumn ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Space.xl)
+                .padding(.vertical, Space.m)
+                .frame(maxWidth: isColumn ? .infinity : nil, minHeight: 48, alignment: .leading)
+                .foregroundStyle(isEnabled ? Palette.brand : Palette.mute)
+                // A pill on one line, a rounded panel on two.
+                .background(Palette.background, in: .rect(cornerRadius: Radius.hero))
+                .contentShape(.rect(cornerRadius: Radius.hero))
+        }
+        .buttonStyle(PressStyle())
+        .disabled(!isEnabled)
     }
 
     private func load() {
