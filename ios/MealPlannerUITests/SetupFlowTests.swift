@@ -448,7 +448,8 @@ final class SetupFlowTests: XCTestCase {
         waitForValue("0", in: checked)
     }
 
-    /// The first send fails and a second would not, so two of them would end on Ready.
+    /// The offline service counts the sends, with any still held. The first one fails, so that the
+    /// next try shows a second would have been counted.
     @MainActor
     func testItIsSentOnceAndNothingElseRespondsMeanwhile() {
         let app = launch(
@@ -461,10 +462,13 @@ final class SetupFlowTests: XCTestCase {
         reveal(plan, in: app)
         let button = app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: plan.frame.midX, dy: plan.frame.midY))
-        plan.doubleTap()
+        // Not `doubleTap()`, which reaches the button only once.
+        button.tap()
+        button.tap()
 
         let saving = app.buttons["Saving"]
         XCTAssertTrue(saving.waitForExistence(timeout: 10))
+        XCTAssertEqual(familySends(), 1, "The second tap sent it again")
         XCTAssertFalse(plan.exists)
         add(screenshot(named: "check-saving"))
         let others = [saving, app.buttons["Back"], app.buttons["Leo, allergies: nuts"], app.switches[checked]]
@@ -474,7 +478,6 @@ final class SetupFlowTests: XCTestCase {
             app.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
         }
-        button.tap()
         XCTAssertTrue(saving.exists)
         XCTAssertTrue(app.staticTexts[check].exists)
         XCTAssertEqual(app.switches[checked].value as? String, "1")
@@ -482,13 +485,14 @@ final class SetupFlowTests: XCTestCase {
         releaseCall()
         XCTAssertTrue(plan.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["You're offline. Check your connection and try again."].firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["Ready"].exists, "It was sent twice")
+        XCTAssertEqual(familySends(), 1, "It was sent again while it was saving")
 
         reveal(plan, in: app)
         plan.tap()
         XCTAssertTrue(saving.waitForExistence(timeout: 10))
         releaseCall()
         XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        XCTAssertEqual(familySends(), 2)
     }
 
     /// Someone's details, typed on the keys, and Done.

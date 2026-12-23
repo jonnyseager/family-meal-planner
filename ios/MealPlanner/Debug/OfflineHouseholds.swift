@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import notify
 
 /// The model for a launch that must never use the network, or nil for an ordinary one.
 /// `-signedOut` shows sign-in. `-signedIn none` is an adult with no household, whose one good
@@ -14,11 +15,14 @@ import Foundation
 ///
 /// For family setup: `-signedIn setup` is in a household with nobody in it, `setupfails` too but
 /// the first send of the family fails as offline, `setupexists` too but the send finds that there
-/// is a family already, and `family` is in a household with one. Offline launches keep their own
-/// defaults, emptied at launch unless `-keepsAnswers` is given, so none reads or writes a real
-/// draft. `-setupDraft` saves one first: `four` is Sam (me), Alex, Leo (4 to 6, nuts) and Mia
-/// (toddler, dairy); `five` adds Ivy (7 to 10); `nine` adds Noah (11 to 14, gluten and sesame),
-/// Grandma, Grandad and Rose (toddler); `longname` is Sam (me) and Christopherson.
+/// is a family already, and `family` is in a household with one. The state of the Darwin
+/// notification `uk.familymealplanner.offline.sends` is how many times a family has been sent.
+///
+/// Offline launches keep their own defaults, emptied at launch unless `-keepsAnswers` is given, so
+/// none reads or writes a real draft. `-setupDraft` saves one first: `four` is Sam (me), Alex, Leo
+/// (4 to 6, nuts) and Mia (toddler, dairy); `five` adds Ivy (7 to 10); `nine` adds Noah (11 to 14,
+/// gluten and sesame), Grandma, Grandad and Rose (toddler); `longname` is Sam (me) and
+/// Christopherson.
 @MainActor
 func offlineModel(arguments: [String]) -> AppModel? {
     let flag = arguments.firstIndex(of: "-signedIn")
@@ -75,9 +79,15 @@ actor OfflineHouseholds: HouseholdServicing {
     /// Whether the call that `nolist`, `reconnects`, `unread` and `setupfails` fail once has been tried.
     private var hasFailed = false
     private let hold: OfflineHold?
+    private var sends: UInt64 = 0
+    private let sendsToken: Int32
 
     init(scenario: String?, holdsCalls: Bool = false) {
         self.scenario = scenario
+        var token: Int32 = 0
+        notify_register_check("uk.familymealplanner.offline.sends", &token)
+        notify_set_state(token, 0)
+        sendsToken = token
         hold = holdsCalls ? OfflineHold() : nil
         let names: [(String, AgeBand)] = scenario == "crowd"
             ? [("Sam", .a), ("Alex", .a), ("Grandma and Grandad", .a), ("Mia", .a)]
@@ -109,6 +119,9 @@ actor OfflineHouseholds: HouseholdServicing {
 
     func invite() async throws -> String { "K7M2PQ" }
     func finishSetup(_ draft: SetupDraft) async throws {
+        // Before it is held, so that one still waiting counts too.
+        sends += 1
+        notify_set_state(sendsToken, sends)
         try await hold?.wait()
         try failFirst(for: "setupfails")
         if scenario == "setupexists" {

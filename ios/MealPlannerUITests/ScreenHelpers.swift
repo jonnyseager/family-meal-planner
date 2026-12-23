@@ -270,6 +270,16 @@ extension XCTestCase {
     func releaseCall() {
         notify_post("uk.familymealplanner.offline.release")
     }
+
+    /// How many times the app has sent a family since it was launched, with any it is still holding.
+    func familySends() -> UInt64 {
+        var token: Int32 = 0
+        var sends: UInt64 = 0
+        notify_register_check("uk.familymealplanner.offline.sends", &token)
+        notify_get_state(token, &sends)
+        notify_cancel(token)
+        return sends
+    }
 }
 
 /// The way through family setup.
