@@ -345,7 +345,7 @@ Screen copy:
 
 ### Task 8: Family setup flow
 
-> **Where this stands, 23 Dec 2026.** The model and its tests are done (`SetupModel.swift`, `SetupModelTests.swift`: step 1, and steps 2 to 4 for the model). The screens wait for Jonny to choose between three designs: A Laying the table, B In a sentence, C Colour bands.
+> **Where this stands, 23 Dec 2026.** The model and its tests are done (`SetupModel.swift`, `SetupModelTests.swift`: step 1, and steps 2 to 4 for the model). Jonny chose design A, Laying the table: `../specs/2026-12-23-family-setup-design.md`, waiting for approval. Where it differs from the steps and copy below, the design wins. The screens get a plan of their own once it is approved.
 >
 > **The screens must also do these**, which the model's review turned up:
 > - **Say so when the server already had a family** (`wasAlreadySetUp`). It may be another adult's, or this parent's earlier version without an allergy they have since added. The app is on Ready before `finish()` returns, so the notice has to live outside the setup screens, as `showsAlreadyInHousehold` does, or nobody sees it. The wording is Jonny's to approve.
@@ -401,7 +401,7 @@ All steps: `StepDots`, a Back link from step 2 on, content in a `ScrollView` so 
 - Produces: `MainTabView` with `TabView` and `.tabViewStyle(.sidebarAdaptable)`, tabs Week (`calendar`), Shop (`cart`), Family (`person.2`), Recipes (`book`). On iPad this is the sidebar; no Prices item (see the contradiction note below).
 - Produces: `func inviteMessage(code: String) -> String` = "Join our household on Meal Planner. Open this link on your iPhone or iPad: mealplanner://join/{code} or enter the code {code}. It works for 7 days."
 
-Family tab (this plan's slice only): list of members with person chips, age band and allergies (read-only; editing is Plan 5). Toolbar menu: "Invite someone", "Sign out", "Leave household".
+Family tab (this plan's slice only): list of members with person chips, age band and allergies (read-only; editing is Plan 5). `members()` does not fetch allergies yet, so add them to it: the "already set up" notice sends parents here to check them, and the app must be on this tab behind that notice. Toolbar menu: "Invite someone", "Sign out", "Leave household".
 - Invite sheet: "Invite another adult" hint "They'll get the same plan and list, and can change things too." The code in `Font.figure` large, letter-spaced, with copy button; `ShareLink(item: inviteMessage(code:))`; "Codes work for 7 days. Making a new code cancels the old one."
 - Sign out: confirmation "Sign out of Meal Planner on this device?"
 - Leave household: confirmation "Leave this household? If you're the last adult in it, your family's data is deleted for good." Destructive style.
