@@ -345,7 +345,7 @@ Screen copy:
 
 ### Task 8: Family setup flow
 
-> **Where this stands, 23 Dec 2026.** The model and its tests are done (`SetupModel.swift`, `SetupModelTests.swift`: step 1, and steps 2 to 4 for the model). Jonny chose design A, Laying the table: `../specs/2026-12-23-family-setup-design.md`, waiting for approval. Where it differs from the steps and copy below, the design wins. The screens get a plan of their own once it is approved.
+> **Where this stands, 23 Dec 2026.** The model and its tests are done (`SetupModel.swift`, `SetupModelTests.swift`: step 1, and steps 2 to 4 for the model). Jonny chose design A, Laying the table: `../specs/2026-12-23-family-setup-design.md`, approved 23 Dec. Where it differs from the steps and copy below, the design wins. The screens have a plan of their own: `2026-12-23-family-setup.md`.
 >
 > **The screens must also do these**, which the model's review turned up:
 > - **Say so when the server already had a family** (`wasAlreadySetUp`). It may be another adult's, or this parent's earlier version without an allergy they have since added. The app is on Ready before `finish()` returns, so the notice has to live outside the setup screens, as `showsAlreadyInHousehold` does, or nobody sees it. The wording is Jonny's to approve.

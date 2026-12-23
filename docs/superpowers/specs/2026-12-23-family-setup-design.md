@@ -1,6 +1,6 @@
 # Family setup: laying the table
 
-Date: 23 December 2026. Status: direction chosen by Jonny, 23 December 2026. This write-up is waiting for approval.
+Date: 23 December 2026. Status: approved by Jonny, 23 December 2026.
 
 Pictures, in `2026-12-23-family-setup/`: [main steps](2026-12-23-family-setup/1-main-steps.jpg), [other steps](2026-12-23-family-setup/2-other-steps.jpg), [dark mode](2026-12-23-family-setup/3-dark.jpg), [iPad](2026-12-23-family-setup/4-ipad.jpg), [largest text](2026-12-23-family-setup/5-largest-text.jpg), [smallest iPhone and the notice](2026-12-23-family-setup/6-smallest-iphone-and-notice.jpg), [seven at home](2026-12-23-family-setup/7-seven-at-home.jpg), [changed after checking](2026-12-23-family-setup/8-changed-after-checking.jpg). The last one replaces the same screens in the others. Where pictures differ from the words below, the words win.
 
@@ -117,7 +117,7 @@ Both hold however it happens, including when the app was closed in between. The 
 - Nothing can be changed while the family is being saved, or after.
 - UK English, no em dashes.
 
-## My calls, for Jonny to approve
+## My calls, approved by Jonny
 
 - Saying which allergies the app can't check, rather than adding more now.
 - The wording of the two notices.
