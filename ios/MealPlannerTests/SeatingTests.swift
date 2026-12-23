@@ -50,6 +50,13 @@ struct FamilyTableTests {
         CGSize(width: 402, height: 874), CGSize(width: 430, height: 932), CGSize(width: 1133, height: 744),
     ]
 
+    /// Beside a card in the narrowest window with room for the meals, and in a short one. Above a card
+    /// on an iPad, and in the narrowest and the shortest windows that have one there.
+    nonisolated private static let mealWindows = windows + [
+        CGSize(width: 819, height: 650), CGSize(width: 1000, height: 560), CGSize(width: 834, height: 1210),
+        CGSize(width: 600, height: 1000), CGSize(width: 600, height: 600),
+    ]
+
     private func room(_ window: CGSize) -> SetupRoom {
         SetupRoom(inside: window, safeArea: EdgeInsets())
     }
@@ -87,8 +94,8 @@ struct FamilyTableTests {
     }
 
     /// The meals to choose are at drawn points, so nothing in the layout keeps them apart. A chosen
-    /// one has a ring as well.
-    @Test(arguments: windows, [DynamicTypeSize.large, .xxxLarge])
+    /// one has a ring and a tick as well.
+    @Test(arguments: mealWindows, [DynamicTypeSize.large, .xxxLarge])
     func noMealMeetsAnother(window: CGSize, typeSize: DynamicTypeSize) throws {
         // The clock takes most of what a tall iPhone has above the table.
         let clock: CGFloat = window.width >= 600 ? 24 : window.height < 700 ? 20 : 62
@@ -124,8 +131,8 @@ struct FamilyTableTests {
         )
         #expect(max(breakfast.maxY, lunch.maxY) + 2 <= dinner.minY - ring, "A name meets the plate below it")
         #expect(breakfast.maxX <= lunch.minX)
-        #expect(breakfast.minX >= 0 && lunch.maxX <= room.tableWidth)
-        #expect(breakfast.minY - ring >= top, "It is under the bar")
+        // A ring is as thick round a small dish, and takes up to a point of the space above it.
+        #expect(breakfast.minY - ring >= top - (room.isCard ? 1 : 0), "It is under the bar")
         #expect(dinner.maxY + 7.5 <= height, "The sheet covers Dinner's name")
         for meal in Meal.allCases {
             let name = Text(meal.name).font(MealPlate.nameFont(room.lettering)).environment(\.dynamicTypeSize, typeSize)
@@ -133,6 +140,16 @@ struct FamilyTableTests {
             let place = room.place(of: meal)
             #expect(width <= place.width, "\(meal.name) has no room for its name")
             #expect(place.diameter <= place.width, "\(meal.name) is wider than its button")
+        }
+        #expect(room.hasRoomForMeals)
+        for (index, frame) in plates.all {
+            // The tick is 36 across, and its middle is nearly on the ring.
+            let radius = room.place(of: Meal.allCases[index]).diameter / 2
+            let half = max(frame.width / 2, radius + ring, radius * 0.73 + 18)
+            #expect(
+                frame.midX - half >= 0 && frame.midX + half <= room.tableWidth,
+                "\(Meal.allCases[index].name) is \(frame.midX - half) to \(frame.midX + half) of \(room.tableWidth)"
+            )
         }
     }
 

@@ -310,6 +310,17 @@ extension SetupRoom {
         )
     }
 
+    /// Whether every meal is on the table as a whole, with none of it off an edge or under a card.
+    /// Its name is inside the width it has for that, and its tick inside its ring's.
+    var hasRoomForMeals: Bool {
+        Meal.allCases.allSatisfy { meal in
+            let place = place(of: meal)
+            guard case .at(let centre, _) = place.spot else { return true }
+            let width = max(place.width, place.diameter + 2 * MealPlate.ring)
+            return abs(centre.x) + width / 2 <= tableWidth / 2
+        }
+    }
+
     /// Of the names on the table.
     var lettering: SetupPlace.Lettering { placeSizes(for: 1, on: .family)[0].lettering }
 }

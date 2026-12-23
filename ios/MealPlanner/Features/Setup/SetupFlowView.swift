@@ -43,7 +43,7 @@ struct SetupFlowView: View {
             let count = model.draft.people.count
             let words = isPersonOpen ? settledWords : widestWords
             let size = room.placeSize(for: count, on: model.step, widestWords: words)
-            let isStrip = isStrip(isCard: room.isCard, hasRoom: size != nil)
+            let isStrip = isStrip(room: room, hasPlaces: size != nil)
             let drawn = room.height(drawnAt: sheetTop(isStrip: isStrip))
             ScrollView {
                 // One tree for all three shapes, with only values changing: an `if` round the
@@ -126,11 +126,14 @@ struct SetupFlowView: View {
         }
     }
 
-    /// Dishes only. At the accessibility text sizes that is every step, and otherwise a step with
-    /// everyone round the table when a word of someone's name is too wide for a place there.
-    private func isStrip(isCard: Bool, hasRoom: Bool) -> Bool {
+    /// Dishes only. At the accessibility text sizes that is every step. Otherwise it is a step with
+    /// everyone round the table when a word of someone's name is too wide for a place there, and the
+    /// meals when a card leaves too little room for all three.
+    private func isStrip(room: SetupRoom, hasPlaces: Bool) -> Bool {
         if typeSize.isAccessibilitySize { return true }
-        return !hasRoom && SetupTable.seatsFamily(on: model.step, isPersonOpen: isPersonOpen, isCard: isCard)
+        if model.step == .together { return !room.hasRoomForMeals }
+        return !hasPlaces
+            && SetupTable.seatsFamily(on: model.step, isPersonOpen: isPersonOpen, isCard: room.isCard)
     }
 
     // MARK: The sheet

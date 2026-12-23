@@ -4,7 +4,7 @@ import SwiftUI
 /// once it is chosen.
 struct MealPlate: View {
     /// How far the ring goes past the dish, all round.
-    static let ring: CGFloat = 5
+    nonisolated static let ring: CGFloat = 5
 
     let dish: Dish
     let diameter: CGFloat

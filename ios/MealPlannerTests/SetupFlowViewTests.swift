@@ -130,6 +130,27 @@ final class SetupFlowViewTests {
         #expect(hasPlates(window))
     }
 
+    /// Beside a card a small iPad window leaves the meals too little room to be on the table.
+    @Test(arguments: [UIContentSizeCategory.large, .extraExtraExtraLarge])
+    func mealsWithNoRoomOnTheTableAreChips(typeSize: UIContentSizeCategory) async throws {
+        let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam")]))
+        model.next()
+        try #require(model.step == .together && model.draft.together.dinner)
+        let window = try host(SetupFlowView(model: model), size: CGSize(width: 1194, height: 834))
+        defer { window.isHidden = true }
+        window.traitOverrides.preferredContentSizeCategory = typeSize
+
+        for (size, isList) in [
+            (CGSize(width: 1194, height: 834), false), (CGSize(width: 819, height: 650), false),
+            (CGSize(width: 818, height: 650), true), (CGSize(width: 700, height: 650), true),
+            (CGSize(width: 819, height: 650), false),
+        ] {
+            window.frame.size = size
+            try await layOut(window)
+            #expect(hasChosenChip(window) == isList, "At \(size)")
+        }
+    }
+
     /// Setup for a signed-in adult whose household has nobody in it yet, with these answers left over.
     private func model(for draft: SetupDraft?) async throws -> SetupModel {
         draft?.save(to: defaults)
@@ -158,8 +179,23 @@ final class SetupFlowViewTests {
         platePixels(window).firstIndex { $0 > 30 }
     }
 
+    /// Whether there is a chosen chip on the card beside the table. It and "Next" are the only things
+    /// there with as much of `Palette.brand` on a line, one above the other.
+    private func hasChosenChip(_ window: UIWindow) -> Bool {
+        let card = Int(window.bounds.width - SetupLayout.besideWidth)
+        let lines = pixels(of: [0x1E, 0x3F, 0x2E], in: window).map { $0[card...].count { $0 } > 60 }
+        return zip([false] + lines, lines).count { !$0 && $1 } > 1
+    }
+
     /// How much of the colour of Alex's plate there is in each column.
     private func platePixels(_ window: UIWindow) -> [Int] {
+        // `Palette.person2`.
+        let rows = pixels(of: [0xDC, 0x6E, 0x33], in: window)
+        return (0..<Int(window.bounds.width)).map { column in rows.count { $0[column] } }
+    }
+
+    /// Where a colour of the light appearance is, row by row.
+    private func pixels(of colour: [Int], in window: UIWindow) -> [[Bool]] {
         window.overrideUserInterfaceStyle = .light
         let size = window.bounds.size
         let (width, height) = (Int(size.width), Int(size.height))
@@ -174,10 +210,8 @@ final class SetupFlowViewTests {
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             UIGraphicsPopContext()
         }
-        // `Palette.person2` in the light appearance.
-        let colour = [0xDC, 0x6E, 0x33]
-        return (0..<width).map { column in
-            (0..<height).count { row in
+        return (0..<height).map { row in
+            (0..<width).map { column in
                 let start = (row * width + column) * 4
                 return (0..<3).allSatisfy { abs(Int(pixels[start + $0]) - colour[$0]) <= 3 }
             }
