@@ -150,7 +150,10 @@ extension XCTestCase {
         let bottom = hadKeyboard ? keyboardTop(in: app) : screen.maxY
         var frame = element.frame
         for _ in 0..<8 where !screen.contains(frame) || frame.maxY > bottom {
-            drag(app, up: frame.maxY > bottom)
+            // No further than it is off by: a drag of the usual length can take a tall element
+            // from one edge right past the other, where little is left above a keyboard.
+            drag(app, up: frame.maxY > bottom,
+                 distance: max(frame.maxY > bottom ? frame.maxY - bottom : -frame.minY, 40) + 20)
             frame = waitUntilStill(element)
         }
         XCTAssertTrue(screen.contains(frame), "\(element) is not on screen")
@@ -160,17 +163,19 @@ extension XCTestCase {
         }
     }
 
-    /// The highest point a keyboard covers. It is drawn up to 17 points above its frame, and the
-    /// bar of suggestions, above the keys, is not part of that frame at all.
+    /// The highest point a keyboard covers. A phone's is drawn up to 17 points above its frame,
+    /// and the bar of suggestions, above the keys, is not part of that frame at all. An iPad's bar
+    /// is 55 tall, is not always there to be asked, and nothing is drawn above it.
     @MainActor
     private func keyboardTop(in app: XCUIApplication) -> CGFloat {
-        var top = app.keyboards.firstMatch.frame.minY
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        var top = app.keyboards.firstMatch.frame.minY - (isPad ? 55 : 0)
         let bar = app.otherElements["SystemInputAssistantView"].firstMatch
         if bar.exists, bar.frame.height > 0 { top = min(top, bar.frame.minY) }
-        return top - 17
+        return isPad ? top : top - 17
     }
 
-    /// Scrolls until the element can be tapped. Drags stay above where a keyboard would be.
+    /// Scrolls until the element can be tapped.
     @MainActor
     func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         for direction in [true, false] {
@@ -204,12 +209,22 @@ extension XCTestCase {
         XCTFail("The bottom of \(name) was not reached")
     }
 
+    /// Drags within the half of the screen that is clear of a keyboard, or higher still where one
+    /// covers more than that, as it does on an iPad on its side.
     @MainActor
-    private func drag(_ app: XCUIApplication, up: Bool) {
+    private func drag(_ app: XCUIApplication, up: Bool, distance: CGFloat = .infinity) {
         let scroll = app.scrollViews.firstMatch
-        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.5 : 0.15)).press(
+        var low = 0.5
+        if app.keyboards.firstMatch.exists {
+            let frame = scroll.frame
+            // Starting just clear of it: a drag that begins on the bar above the keys scrolls nothing.
+            low = min(low, (keyboardTop(in: app) - 20 - frame.minY) / frame.height)
+        }
+        var high = min(0.15, low / 3)
+        high = max(high, low - distance / scroll.frame.height)
+        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? low : high)).press(
             forDuration: 0.05,
-            thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.15 : 0.5)),
+            thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? high : low)),
             withVelocity: .slow,
             thenHoldForDuration: 0.3
         )

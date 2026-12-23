@@ -1,26 +1,51 @@
 import SwiftUI
 
 /// One adult's place at the table: a round setting in their colour, with their name. The name is
-/// below the setting, or at accessibility text sizes beside a smaller one, unless a word of it is
-/// too wide for the space there. `index` is their place in the family.
+/// below the setting. In one column, as at accessibility text sizes, it is beside a smaller one,
+/// unless a word of it is too wide for the space there. `index` is their place in the family.
 struct PlaceSetting: View {
     /// For a narrow window, a phone, or the card of a wide window.
     enum Size {
         case narrow, phone, card
+
+        /// Of the whole place, where two are across.
+        var width: CGFloat {
+            switch self {
+            case .narrow: 134
+            case .phone: 156
+            case .card: 212
+            }
+        }
+    }
+
+    /// As wide as the widest word in `names`, none of them broken: more than a place's width, and
+    /// it would be broken between letters there.
+    struct WidestWord: View {
+        let names: [String]
+        let size: Size
+
+        var body: some View {
+            // One word to a line.
+            PlaceSetting.name(names.flatMap { $0.split(separator: " ") }.joined(separator: "\n"), size: size)
+                .fixedSize()
+        }
     }
 
     let name: String
     let index: Int
     let isBusy: Bool
     var size = Size.phone
+    /// The arrangement of one column, at any text size.
+    var isBeside = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The plate's rim, drawn outside the coloured circle.
     private static let ring: CGFloat = 7
 
     var body: some View {
-        if typeSize.isAccessibilitySize {
-            // The first of the two that fits, so that no word is ever broken between letters.
+        if typeSize.isAccessibilitySize || isBeside {
+            // The first of the two that fits, so that a name goes under rather than break a word.
+            // A word wider than the whole column is still broken between letters.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.l) {
                     setting(diameter: 120)
@@ -48,25 +73,16 @@ struct PlaceSetting: View {
                     .multilineTextAlignment(.center)
             }
             // A little wider than the circle, so that two names never meet.
-            .frame(width: width)
+            .frame(width: size.width)
         }
     }
 
-    /// Of the coloured circle, below the accessibility sizes.
+    /// Of the coloured circle, where the name is below it.
     private var diameter: CGFloat {
         switch size {
         case .narrow: 120
         case .phone: 136
         case .card: 176
-        }
-    }
-
-    /// Of the whole place, below the accessibility sizes.
-    private var width: CGFloat {
-        switch size {
-        case .narrow: 134
-        case .phone: 156
-        case .card: 212
         }
     }
 
@@ -95,6 +111,10 @@ struct PlaceSetting: View {
     }
 
     private func label(_ text: String) -> some View {
+        Self.name(text, size: size)
+    }
+
+    private static func name(_ text: String, size: Size) -> some View {
         Text(text)
             .font(.custom("Rubik", size: size == .card ? 26 : 22, relativeTo: .title).weight(.semibold))
             .foregroundStyle(Palette.ink)

@@ -5,6 +5,8 @@ import SwiftUI
 struct WhichIsYouView: View {
     @State private var model: WhichIsYouModel
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The width of the widest word in any adult's name, as it is drawn.
+    @State private var widestWord: CGFloat = 0
 
     init(app: AppModel) {
         _model = State(initialValue: WhichIsYouModel(app: app))
@@ -40,17 +42,19 @@ struct WhichIsYouView: View {
     private var onTheCloth: some View {
         GeometryReader { space in
             let isCard = TableLayout.isCard(width: space.size.width)
-            // On a phone the title starts 92 points down the screen. At accessibility sizes the
-            // room is wanted, so it starts just under the safe area.
-            let top = isCard ? Space.xl
-                : typeSize.isAccessibilitySize ? Space.m
-                : max(92 - space.safeAreaInsets.top, Space.l)
             // Two places of the usual size and the room round them need 372.
-            let size: PlaceSetting.Size = isCard ? .card
-                : space.size.width < 372 && !typeSize.isAccessibilitySize ? .narrow
-                : .phone
+            let twoAcross: PlaceSetting.Size = isCard ? .card : space.size.width < 372 ? .narrow : .phone
+            // One column at accessibility sizes, and for everyone where any name has a word that
+            // would not fit its place. Names are never made smaller.
+            let isColumn = typeSize.isAccessibilitySize || widestWord > twoAcross.width
+            let size: PlaceSetting.Size = isColumn && !isCard ? .phone : twoAcross
+            // On a phone the title starts 92 points down the screen. In one column the room is
+            // wanted, so it starts just under the safe area.
+            let top = isCard ? Space.xl
+                : isColumn ? Space.m
+                : max(92 - space.safeAreaInsets.top, Space.l)
             ScrollView {
-                words(size: size)
+                words(size: size, isColumn: isColumn)
                     // Round the words at their own width: any wider and dishes beside them would go.
                     .wordsOnCloth()
                     .padding(.horizontal, size == .narrow ? Space.l : 20)
@@ -61,21 +65,29 @@ struct WhichIsYouView: View {
             // A screen that fits does not move, so no dish comes and goes. There is no keyboard.
             .scrollBounceBehavior(.basedOnSize)
             .tableScrolling(to: model.error)
+            .background {
+                PlaceSetting.WidestWord(names: names, size: twoAcross)
+                    .hidden()
+                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { widestWord = $0 }
+            }
         }
         .tableScene(.who)
     }
 
+    private var names: [String] {
+        if case .loaded(let adults) = model.list { adults.map(\.name) } else { [] }
+    }
+
     @ViewBuilder
-    private func words(size: PlaceSetting.Size) -> some View {
+    private func words(size: PlaceSetting.Size, isColumn: Bool) -> some View {
         let isCard = size == .card
-        let isColumn = typeSize.isAccessibilitySize
         let stack = VStack(alignment: isColumn ? .leading : .center, spacing: 0) {
             ScreenTitle("Which of these is you?", isLarge: isCard)
                 .multilineTextAlignment(isColumn ? .leading : .center)
 
             Group {
                 if case .loaded(let adults) = model.list {
-                    places(adults, size: size)
+                    places(adults, size: size, isColumn: isColumn)
                 } else {
                     spinner(size: size)
                 }
@@ -92,7 +104,7 @@ struct WhichIsYouView: View {
                     .padding(.top, Space.xl)
             }
 
-            notOnListPill
+            notOnListPill(isColumn: isColumn)
                 .padding(.top, model.error == nil ? 38 : Space.l)
         }
         if isColumn {
@@ -102,22 +114,22 @@ struct WhichIsYouView: View {
         }
     }
 
-    /// Two across with an odd one centred, or one column at accessibility sizes.
-    private func places(_ adults: [MemberSummary], size: PlaceSetting.Size) -> some View {
-        let across = typeSize.isAccessibilitySize ? 1 : 2
+    /// Two across with an odd one centred, or one column.
+    private func places(_ adults: [MemberSummary], size: PlaceSetting.Size, isColumn: Bool) -> some View {
+        let across = isColumn ? 1 : 2
         let rows = stride(from: 0, to: adults.count, by: across).map {
             Array(adults[$0..<min($0 + across, adults.count)])
         }
-        return VStack(spacing: typeSize.isAccessibilitySize ? 20 : Space.xxl) {
+        return VStack(spacing: isColumn ? 20 : Space.xxl) {
             ForEach(rows, id: \.first?.id) { row in
                 HStack(alignment: .top, spacing: 20) {
-                    ForEach(row) { place($0, size: size) }
+                    ForEach(row) { place($0, size: size, isBeside: isColumn) }
                 }
             }
         }
     }
 
-    private func place(_ member: MemberSummary, size: PlaceSetting.Size) -> some View {
+    private func place(_ member: MemberSummary, size: PlaceSetting.Size, isBeside: Bool) -> some View {
         Button {
             Task {
                 await model.pick(member)
@@ -128,7 +140,8 @@ struct WhichIsYouView: View {
                 name: member.name,
                 index: member.position,
                 isBusy: model.pickingID == member.id,
-                size: size
+                size: size,
+                isBeside: isBeside
             )
             .contentShape(.rect)
         }
@@ -149,8 +162,7 @@ struct WhichIsYouView: View {
             }
     }
 
-    private var notOnListPill: some View {
-        let isColumn = typeSize.isAccessibilitySize
+    private func notOnListPill(isColumn: Bool) -> some View {
         let isEnabled = model.pickingID == nil
         return Button {
             model.notOnList()

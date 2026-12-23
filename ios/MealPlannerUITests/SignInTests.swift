@@ -26,6 +26,34 @@ final class SignInTests: XCTestCase {
         walkThrough("dark-ax5", appearance: .dark, contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
     }
 
+    /// An iPad turned with the keyboard up: what was typed stays, and it and the button move clear
+    /// of the keyboard.
+    @MainActor
+    func testTurningKeepsTheAddress() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "An iPhone does not turn")
+        let app = launch(["-signedOut"], appearance: .light, contentSize: nil)
+        let email = app.textFields["Email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 10))
+        reveal(email, in: app)
+        email.tap()
+        email.typeText("parent@example.com")
+        waitForKeyboard(in: app)
+
+        let wasWide = app.frame.width > app.frame.height
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = restingOrientation == .portrait ? .landscapeLeft : .portrait
+        let send = app.buttons["Email me a code"]
+        _ = waitUntilStill(send)
+        XCTAssertNotEqual(app.frame.width > app.frame.height, wasWide, "The device did not turn")
+
+        XCTAssertEqual(email.value as? String, "parent@example.com")
+        // Before the checks, so that a failure has its picture.
+        _ = waitUntilStill(send)
+        add(screenshot(named: "turned-keyboard-01"))
+        assertAboveKeyboard(email, in: app)
+        assertAboveKeyboard(send, in: app)
+    }
+
     @MainActor
     private func walkThrough(_ name: String, appearance: XCUIDevice.Appearance, contentSize: String? = nil) {
         let app = launch(["-signedOut", "-holdCalls"], appearance: appearance, contentSize: contentSize)
@@ -85,7 +113,12 @@ final class SignInTests: XCTestCase {
         }
         add(screenshot(named: "\(name)-pad-up-01"))
 
-        // The sixth digit is enough: no tap on Sign in.
+        // The sixth digit is enough: no tap on Sign in. After `typeText` the pad may be on its way
+        // out or back, and a tap on a key then can be lost, so it is given time to settle. A tap on
+        // the field brings it back if it has gone, and would close it if it were still there.
+        Thread.sleep(forTimeInterval: 2)
+        if !app.keyboards.firstMatch.exists { code.tap() }
+        waitForKeyboard(in: app)
         tapKeys("456", in: app)
         let checking = app.buttons["Checking the code"]
         XCTAssertTrue(checking.waitForExistence(timeout: 15), "The complete code was not checked")

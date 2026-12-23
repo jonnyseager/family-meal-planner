@@ -8,7 +8,7 @@ import Foundation
 /// always fails as offline. `-signedIn nolist` has just joined one whose people can't be read the
 /// first time. `-signedIn reconnects` can't read the household the first time, and then has none.
 /// `-signedIn unread` is in no household, joins with that code, and then can't read it the first
-/// time.
+/// time. `-signedIn longname` has just joined one whose first adult has a long single name.
 /// `-holdCalls` as well holds each sign-in call until the test posts the Darwin notification
 /// `uk.familymealplanner.offline.release`, or for five minutes.
 @MainActor
@@ -23,7 +23,7 @@ func offlineModel(arguments: [String]) -> AppModel? {
         households: OfflineHouseholds(scenario: scenario)
     )
     // Or an adult already in a household is taken straight to Ready.
-    if scenario == "crowd" || scenario == "nolist" { app.joinedThisSession = true }
+    if ["crowd", "nolist", "longname"].contains(scenario) { app.joinedThisSession = true }
     return app
 }
 
@@ -39,9 +39,10 @@ actor OfflineHouseholds: HouseholdServicing {
         self.scenario = scenario
         let names: [(String, AgeBand)] = scenario == "crowd"
             ? [("Sam", .a), ("Alex", .a), ("Grandma and Grandad", .a), ("Mia", .a)]
+            : scenario == "longname" ? [("Christopher", .a), ("Sam", .a)]
             : [("Sam", .a), ("Alex", .a), ("Mia", .c)]
         people = names.enumerated().map { MemberSummary(id: UUID(), name: $1.0, age: $1.1, position: $0) }
-        if scenario == "crowd" || scenario == "nolist" {
+        if ["crowd", "nolist", "longname"].contains(scenario) {
             household = HouseholdSummary(id: UUID(), name: "Our family", memberCount: names.count, myMemberID: nil)
         }
     }

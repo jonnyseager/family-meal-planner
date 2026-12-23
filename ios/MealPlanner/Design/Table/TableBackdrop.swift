@@ -34,8 +34,9 @@ struct TableBackdrop: View {
             .clipped()
     }
 
-    /// Animated as the screen or its dishes change. A window that only changes size moves them
-    /// straight there.
+    /// Animated as the screen or its set of dishes changes. A window that only changes size moves
+    /// them straight there, unless it crosses between narrow and wide on a screen where the two
+    /// have different dishes (email code, join, which is you): that is animated too.
     private func dishes(_ plates: [Plate], in size: CGSize) -> some View {
         // With Reduce Motion a plate laid for another screen is another view, so it fades in where
         // it lies instead of travelling. Behind a card it is the same for every screen.
@@ -56,6 +57,9 @@ struct TableBackdrop: View {
             .clipShape(.circle)
             .tableShadow()
             .position(plate.centre)
+            // With Reduce Motion a plate that stays is moved straight there, even by a change that
+            // fades another one in or out. Inside the transition, so that the fade is left alone.
+            .transaction { if reduceMotion { $0.animation = nil } }
             .transition(.opacity)
     }
 
