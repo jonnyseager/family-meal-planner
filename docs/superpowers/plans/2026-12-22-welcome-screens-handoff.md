@@ -72,6 +72,19 @@ The smallest iPhone (375 by 667) passed all 16 tests that apply to it just befor
 
 ## 4. To try on a real iPhone
 
+**Getting it onto the iPhone**
+
+1. Plug the iPhone into the Mac, unlock it, and tap Trust if it asks.
+2. Open `ios/MealPlanner.xcodeproj` in Xcode.
+3. At the top of the window, choose the iPhone in place of a simulator, then press the Run button (the triangle).
+4. If the iPhone says Developer Mode is needed: Settings, Privacy & Security, Developer Mode, on. It restarts, then press Run again.
+
+This version uses the test server, never the live one. The test server sends about two emails an hour.
+
+**There is no sign-out button yet** (it comes in Plan 3, Task 9), so only one way of signing in can be tried for now, and deleting the app may not sign you out. Start with Sign in with Apple, and leave the emailed code until there is a button.
+
+**What to look for**
+
 A simulator can't show these. The first four matter most.
 
 1. **Sign in with Apple** works from start to finish.
