@@ -4,26 +4,38 @@ import Testing
 
 @MainActor
 struct TableScreenTests {
-    /// An iPad turned or resized while someone types: sheet becomes card and the field stays.
+    /// What a screen holds of its own, as a field's text is held.
+    private struct Typing: View {
+        let appeared: () -> Void
+        @State private var text = ""
+
+        var body: some View {
+            TextField("Name", text: $text)
+                .frame(height: 44)
+                .onAppear(perform: appeared)
+        }
+    }
+
+    /// An iPad turned or resized while someone types: sheet becomes card and back, and what was
+    /// typed stays.
     @Test func theContentSurvivesTheWindowChangingShape() async throws {
         var appearances = 0
-        let screen = TableScreen {
-            Color.clear
-                .frame(height: 44)
-                .onAppear { appearances += 1 }
-        }
-        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 800, height: 700)
-        window.rootViewController = UIHostingController(rootView: screen)
-        window.isHidden = false
+        let screen = TableScreen { Typing { appearances += 1 } }
+        let window = try host(screen, size: CGSize(width: 800, height: 700))
         defer { window.isHidden = true }
+        try await layOut(window)
 
+        let field = try #require(window.first(UITextField.self))
+        #expect(field.becomeFirstResponder())
+        field.insertText("Sam")
         try await layOut(window)
-        #expect(appearances == 1)
-        window.frame.size.width = 400
-        try await layOut(window)
-        #expect(appearances == 1)
+
+        for width in [400.0, 800.0] {
+            window.frame.size.width = width
+            try await layOut(window)
+            #expect(window.first(UITextField.self)?.text == "Sam", "At \(width) wide")
+            #expect(appearances == 1, "At \(width) wide")
+        }
     }
 
     private func layOut(_ window: UIWindow) async throws {

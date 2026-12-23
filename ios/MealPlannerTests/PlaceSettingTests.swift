@@ -95,14 +95,11 @@ struct PlaceSettingTests {
 
     private func picture(of scenario: String, width: Double, typeSize: DynamicTypeSize) async throws -> UIImage {
         let app = try #require(offlineModel(arguments: ["-signedIn", scenario]))
-        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: width, height: 800)
-        window.overrideUserInterfaceStyle = .light
-        window.rootViewController = UIHostingController(
-            rootView: WhichIsYouView(app: app).environment(\.dynamicTypeSize, typeSize)
+        let window = try host(
+            WhichIsYouView(app: app).environment(\.dynamicTypeSize, typeSize),
+            size: CGSize(width: width, height: 800)
         )
-        window.isHidden = false
+        window.overrideUserInterfaceStyle = .light
         defer { window.isHidden = true }
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(500))

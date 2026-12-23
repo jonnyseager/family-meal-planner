@@ -92,7 +92,7 @@ final class HouseholdTests: XCTestCase {
         code.typeText("O0O0O0")
         waitForKeyboard(in: app)
         add(screenshot(named: "\(name)-join-keyboard-01"))
-        // The keyboard's own key, as a finger does. See `tapKeys` in SignInTests. On an iPad
+        // The keyboard's own key, as a finger does. See `tapKeys` in ScreenHelpers. On an iPad
         // `typeText` sends the keyboard away and back, so the key is waited for until it is still.
         let done = app.keyboards.buttons["Join:"]
         _ = waitUntilStill(done)

@@ -46,6 +46,8 @@ final class SignInModel {
 
     private var isSending = false
     private var lastTriedCode: String?
+    /// The try at `lastTriedCode` was refused as a wrong code, and had not failed for another reason.
+    private var wasLastTryRefused = false
     private var appleButtonSchemeAtRequest = ColorScheme.light
     /// From the tap on the Apple button until Supabase has answered.
     private var isWithApple = false
@@ -89,11 +91,16 @@ final class SignInModel {
     /// Call as the code is typed, pasted or filled in. Checks it once it is complete, unless those
     /// digits have been tried already: only the button tries the same ones again. On the iPad this
     /// matters, as the first tap outside the pop-up number pad does no more than close it.
-    /// True if a check was made.
+    /// Refused digits typed again get the refusal back instead, without a check.
+    /// True if there is an answer to announce.
     @discardableResult
     func codeChanged(whenStarted: () -> Void = {}) async -> Bool {
-        guard stage == .codeSent, !isBusy,
-              let digits = normaliseEmailCode(code), digits != lastTriedCode else { return false }
+        guard stage == .codeSent, !isBusy, let digits = normaliseEmailCode(code) else { return false }
+        if digits == lastTriedCode {
+            guard wasLastTryRefused, error == nil else { return false }
+            error = ServiceError.emailCodeDoesNotWork.message
+            return true
+        }
         await verify(whenStarted: whenStarted)
         return true
     }
@@ -109,6 +116,7 @@ final class SignInModel {
         }
         stage = .verifying
         lastTriedCode = digits
+        wasLastTryRefused = false
         whenStarted()
         do {
             // Stays busy on success: the root view takes over from here.
@@ -116,6 +124,7 @@ final class SignInModel {
         } catch {
             stage = .codeSent
             show(error)
+            wasLastTryRefused = isCodeWrong
         }
     }
 

@@ -33,10 +33,7 @@ struct SignInView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Text("Meal Planner")
-                .font(.largeTitleRubik)
-                .foregroundStyle(Palette.ink)
-                .accessibilityAddTraits(.isHeader)
+            ScreenTitle("Meal Planner")
             Text("Plan the week's meals for everyone at home.")
                 .font(.bodyText)
                 .foregroundStyle(Palette.mute)

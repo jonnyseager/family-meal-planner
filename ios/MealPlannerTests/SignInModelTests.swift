@@ -239,6 +239,33 @@ struct SignInModelTests {
         // A space, then the field being restored, then the last digit typed again.
         await type("123456", "123 456", "123456", "12345", "123456", into: model)
         #expect(await checks.count == 1)
+        // The answer to them still stands.
+        #expect(model.isCodeWrong)
+    }
+
+    @Test func aRefusedCodeTypedAgainGetsItsAnswerAgain() async {
+        let model = await refusingModel()
+        await type("123456", "12345", into: model)
+        #expect(model.error == nil)
+        model.code = "123456"
+        let hasAnswer = await model.codeChanged()
+        #expect(hasAnswer)
+        #expect(model.isCodeWrong)
+        #expect(await checks.count == 1)
+    }
+
+    @Test func aCodeThatCouldNotBeCheckedIsNotCalledRefused() async {
+        let model = await sentModel(code: "")
+        await auth.fail(with: URLError(.notConnectedToInternet))
+        await type("123456", into: model)
+        // Away with the offline message, as a resend that works would take it, without one here.
+        model.error = nil
+        await type("12345", into: model)
+        model.code = "123456"
+        let hasAnswer = await model.codeChanged()
+        #expect(!hasAnswer)
+        #expect(model.error == nil)
+        #expect(await checks.count == 1)
     }
 
     @Test func aCorrectedDigitIsChecked() async {

@@ -27,10 +27,7 @@ struct TableTests {
     @Test func theViewThatGoesLeavesTheNewOnesWords() async throws {
         let table = Table()
         let words = Words()
-        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: Swap(words: words).environment(table))
-        window.isHidden = false
+        let window = try host(Swap(words: words).environment(table))
         defer { window.isHidden = true }
 
         try await Task.sleep(for: .milliseconds(200))
@@ -104,14 +101,6 @@ struct TableTests {
         }
     }
 
-    private func host(_ view: some View, on table: MealPlanner.Table) throws -> UIWindow {
-        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: view.environment(table))
-        window.isHidden = false
-        return window
-    }
-
     private func settle() async throws {
         try await Task.sleep(for: .milliseconds(500))
     }
@@ -120,7 +109,7 @@ struct TableTests {
     @Test func theScreenThatGoesDoesNotLayTheTableForTheNewOne() async throws {
         let table = Table()
         let screens = Screens()
-        let window = try host(Turn(screens: screens), on: table)
+        let window = try host(Turn(screens: screens).environment(table))
         defer { window.isHidden = true }
 
         try await settle()
@@ -136,7 +125,7 @@ struct TableTests {
     @Test func aChangeOfSceneDoesNotTakeTheTableFromAScreenThatAskedLater() async throws {
         let table = Table()
         let screens = Screens()
-        let window = try host(Stack(screens: screens), on: table)
+        let window = try host(Stack(screens: screens).environment(table))
         defer { window.isHidden = true }
 
         try await settle()
@@ -155,7 +144,7 @@ struct TableTests {
     @Test func theLastScreenGoingLeavesTheTableAsItWas() async throws {
         let table = Table()
         let screens = Screens()
-        let window = try host(Stack(screens: screens), on: table)
+        let window = try host(Stack(screens: screens).environment(table))
         defer { window.isHidden = true }
 
         try await settle()

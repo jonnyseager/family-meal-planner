@@ -37,7 +37,7 @@ struct CodeField: View {
 
     /// What the boxes can show: at most six characters.
     nonisolated static func clean(_ raw: String, for kind: Kind) -> String {
-        if kind == .invite, let code = linkedCode(in: raw) { return code }
+        if kind == .invite, let code = linkedCode(in: raw) ?? InviteCode.amongWords(raw) { return code }
         if kind == .email, let code = sixDigitRun(in: raw) { return code }
         // By scalar: an invisible joiner is part of one character with the digit before it.
         let kept = raw.unicodeScalars.map(Character.init)
@@ -80,10 +80,7 @@ struct CodeField: View {
     }
 
     private func field(isDrawn: Bool) -> some View {
-        CodeTextField(
-            kind: kind, text: $text, label: label, isDrawn: isDrawn,
-            isFocused: isFocused, onSubmit: onSubmit
-        )
+        CodeTextField(kind: kind, text: $text, label: label, isDrawn: isDrawn, onSubmit: onSubmit)
         .focused(isFocused)
     }
 
@@ -120,7 +117,6 @@ struct CodeTextField: UIViewRepresentable {
     let label: String
     /// False when the boxes are the drawing, and the field's own words and cursor are unseen.
     let isDrawn: Bool
-    let isFocused: FocusState<Bool>.Binding
     let onSubmit: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -133,9 +129,12 @@ struct CodeTextField: UIViewRepresentable {
         field.spellCheckingType = .no
         switch kind {
         case .email:
-            field.keyboardType = .numberPad
+            // 0 to 9 whatever the phone's own digits are: nothing else is kept.
+            field.keyboardType = .asciiCapableNumberPad
             field.textContentType = .oneTimeCode
         case .invite:
+            // Likewise the Latin letters.
+            field.keyboardType = .asciiCapable
             field.autocapitalizationType = .allCharacters
             field.returnKeyType = .join
         }
@@ -189,9 +188,7 @@ struct CodeTextField: UIViewRepresentable {
             guard NSMaxRange(range) <= current.length else { return false }
             let proposed = current.replacingCharacters(in: range, with: string)
             // Refused, a space ahead of a one-tap code would lose the code.
-            if CodeField.clean(current as String, for: parent.kind).isEmpty, parent.isAwaitingCode(proposed) {
-                return true
-            }
+            if parent.isAwaitingCode(proposed) { return true }
             // A whole code, typed in one go or pasted, replaces what was there.
             let arriving = CodeField.clean(string, for: parent.kind)
             let cleaned = arriving.count == CodeField.length ? arriving : CodeField.clean(proposed, for: parent.kind)
@@ -223,8 +220,8 @@ struct CodeTextField: UIViewRepresentable {
     }
 }
 
-/// Without undo history: undoing a rewritten paste has been seen to crash, without asking the
-/// delegate first.
+/// Without undo history: other developers report that undoing a rewritten paste can crash,
+/// without asking the delegate first. It has not been reproduced here.
 private final class NoUndoTextField: UITextField {
     override var undoManager: UndoManager? { nil }
     // No three-finger swipe to undo.

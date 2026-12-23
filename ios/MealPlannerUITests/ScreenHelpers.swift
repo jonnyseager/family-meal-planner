@@ -121,11 +121,22 @@ extension XCTestCase {
         repeat {
             // A snapshot, which throws when the keyboard is missing: reading `frame` then fails.
             let now = try? keyboard.snapshot().frame
-            if let now, now == last, app.frame.contains(now) { return }
+            if let now, now == last, now.height > 0, app.frame.contains(now) { return }
             last = now
             Thread.sleep(forTimeInterval: 0.5)
         } while Date.now < deadline
         XCTFail("The keyboard did not arrive")
+    }
+
+    /// Types on the pad's own keys, as a finger does. `typeText` counts as a hardware keyboard: iOS
+    /// puts the pad away for it, and brings it back when that keyboard goes. When the field lets go
+    /// in between, as it does at the sixth digit, iOS can bring the pad back for no field at all,
+    /// and then nothing closes it.
+    @MainActor
+    func tapKeys(_ digits: String, in app: XCUIApplication) {
+        for digit in digits {
+            app.keyboards.keys[String(digit)].firstMatch.tap()
+        }
     }
 
     /// The element is on screen, clear of the keyboard. By frames: an `ErrorNote` never counts

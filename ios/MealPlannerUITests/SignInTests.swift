@@ -74,9 +74,10 @@ final class SignInTests: XCTestCase {
         email.typeText("parent\n")
         let wrong = app.staticTexts["Enter your email address, like name@example.com."].firstMatch
         XCTAssertTrue(wrong.waitForExistence(timeout: 5))
-        // The keyboard is not asserted gone: after its Send it stays up now and then, a known
-        // fault. A tap as it is on its way out can be lost, so it is given time to go first, and
-        // then the field is tapped again, so that it is certainly up.
+        // The keyboard is not asserted gone: it stays up now and then after `typeText`, which counts
+        // as a hardware keyboard. A real key press on its Send has not been checked. A tap as it is
+        // on its way out can be lost, so it is given time to go first, and then the field is tapped
+        // again, so that it is certainly up.
         _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 3)
         reveal(email, in: app)
         _ = waitUntilStill(email)
@@ -172,17 +173,6 @@ final class SignInTests: XCTestCase {
         _ = waitUntilStill(different)
         different.tap()
         XCTAssertTrue(send.waitForExistence(timeout: 5))
-    }
-
-    /// Types on the pad's own keys, as a finger does. `typeText` counts as a hardware keyboard: iOS
-    /// puts the pad away for it, and brings it back when that keyboard goes. When the field lets go
-    /// in between, as it does at the sixth digit, iOS can bring the pad back for no field at all,
-    /// and then nothing closes it.
-    @MainActor
-    private func tapKeys(_ digits: String, in app: XCUIApplication) {
-        for digit in digits {
-            app.keyboards.keys[String(digit)].firstMatch.tap()
-        }
     }
 
     /// Lets the call the app is holding finish. Only once its spinner has been seen.

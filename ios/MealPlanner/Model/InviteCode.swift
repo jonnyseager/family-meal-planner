@@ -13,6 +13,17 @@ enum InviteCode {
         return code
     }
 
+    /// The code from among the words of a copied message: six long and all from the alphabet. The
+    /// first with a digit, failing that the first written wholly in capitals.
+    static func amongWords(_ raw: String) -> String? {
+        let words = raw.unicodeScalars.map(Character.init)
+            .split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }
+            .map { String($0) }
+        let possible = words.filter { $0.count == 6 && $0.uppercased().allSatisfy(alphabet.contains) }
+        let code = possible.first { $0.contains(where: \.isNumber) } ?? possible.first { $0 == $0.uppercased() }
+        return code?.uppercased()
+    }
+
     /// Dashes, spaces and the invisible characters that come along with a pasted code.
     private static func isSeparator(_ scalar: Unicode.Scalar) -> Bool {
         scalar.properties.isDash || scalar.properties.isWhitespace
