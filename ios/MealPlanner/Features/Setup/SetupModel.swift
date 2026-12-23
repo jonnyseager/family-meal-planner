@@ -20,12 +20,10 @@ final class SetupModel {
     var draft: SetupDraft {
         get { storedDraft }
         set {
-            guard !isLocked else { return }
-            let new = Self.withOneMe(newValue, before: storedDraft)
-            if Self.allergyCheck(new) != Self.allergyCheck(storedDraft) { isTicked = false }
-            storedDraft = new
-            // Holds allergy data: not once a sign-out, or the end of setup, has cleared it.
-            if !isSignedOut, app.phase == .setup { new.save(to: defaults) }
+            var new = newValue
+            // Even back to what was suggested.
+            if new.budget != storedDraft.budget { new.isBudgetChanged = true }
+            store(new)
         }
     }
     private(set) var step = SetupStep.family
@@ -88,6 +86,15 @@ final class SetupModel {
         }
     }
 
+    private func store(_ draft: SetupDraft) {
+        guard !isLocked else { return }
+        let new = Self.withOneMe(draft, before: storedDraft)
+        if Self.allergyCheck(new) != Self.allergyCheck(storedDraft) { isTicked = false }
+        storedDraft = new
+        // Holds allergy data: not once a sign-out, or the end of setup, has cleared it.
+        if !isSignedOut, app.phase == .setup { new.save(to: defaults) }
+    }
+
     // MARK: Steps
 
     func next() {
@@ -105,9 +112,16 @@ final class SetupModel {
         openPersonID = nil
         returnsToCheck = false
         error = nil
-        if new == .budget, draft.budget == nil {
-            draft.budget = suggestedBudget
-        }
+        if new == .budget { suggestBudget() }
+    }
+
+    /// Only on arriving at the budget, so that it never changes unseen.
+    private func suggestBudget() {
+        guard draft.budget == nil || draft.isBudgetChanged == false else { return }
+        var new = draft
+        new.budget = suggestedBudget
+        new.isBudgetChanged = false
+        store(new)
     }
 
     /// What families like this one often spend, and where the budget starts.

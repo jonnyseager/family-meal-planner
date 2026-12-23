@@ -13,6 +13,8 @@ struct MealPlate: View {
     /// Nil when there is nothing to choose.
     let isChosen: Bool?
     let lettering: SetupPlace.Lettering
+    /// For its name, and to tap. Nil to be as wide as the dish.
+    var width: CGFloat?
 
     /// A little larger than people's names on an iPhone, as drawn.
     static func nameFont(_ lettering: SetupPlace.Lettering) -> Font {
@@ -35,7 +37,7 @@ struct MealPlate: View {
                     .padding(.top, min(Space.m, diameter * 0.08))
             }
         }
-        .frame(maxWidth: name == nil ? nil : .infinity)
+        .frame(width: width)
     }
 
     private var mark: some View {

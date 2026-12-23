@@ -111,9 +111,7 @@ struct SetupFlowView: View {
             room: room,
             isList: isStrip,
             size: size,
-            widestWord: widestWords[size.lettering] ?? 0,
-            // On a card the bar is with the words.
-            top: room.isCard ? Space.xl : SetupBar.top + SetupBar.height + Space.s
+            widestWord: widestWords[size.lettering] ?? 0
         )
         // A strip is as tall as it is drawn. There are no people on it for the sheet to press on.
         .frame(minHeight: isStrip ? (room.isCard ? 300 : drawn) : nil)
@@ -206,8 +204,8 @@ private struct UnbuiltStep: View {
 /// How far through setup, and the way back from the second step on.
 struct SetupBar: View {
     /// To look at. "Back" can be tapped above and below it.
-    static let height: CGFloat = 26
-    static let top = Space.xs
+    nonisolated static let height: CGFloat = 26
+    nonisolated static let top = Space.xs
 
     let step: SetupStep
     /// In pills, to be read on the cloth.

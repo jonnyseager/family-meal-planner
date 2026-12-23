@@ -57,6 +57,11 @@ struct FamilyTableTests {
         CGSize(width: 600, height: 1000), CGSize(width: 600, height: 600),
     ]
 
+    /// How much of a window the clock takes, for want of the device. The app is told by the system.
+    private static func clock(in window: CGSize) -> CGFloat {
+        window.width >= 600 ? 24 : window.height < 700 ? 20 : 62
+    }
+
     private func room(_ window: CGSize) -> SetupRoom {
         SetupRoom(inside: window, safeArea: EdgeInsets())
     }
@@ -78,7 +83,7 @@ struct FamilyTableTests {
                     for (index, frame) in frames.enumerated() {
                         #expect(frame.minX >= 0 && frame.maxX <= width, "Number \(index) \(which) is off the side")
                         #expect(
-                            frame.minY >= 38 && frame.maxY <= laid.height, "Number \(index) \(which) is off the table"
+                            frame.minY >= room(window).barHeight && frame.maxY <= laid.height, "Number \(index) \(which) is off the table"
                         )
                         for other in frames.indices.dropFirst(index + 1) {
                             // 12 apart, less any rounding.
@@ -98,24 +103,22 @@ struct FamilyTableTests {
     @Test(arguments: mealWindows, [DynamicTypeSize.large, .xxxLarge])
     func noMealMeetsAnother(window: CGSize, typeSize: DynamicTypeSize) throws {
         // The clock takes most of what a tall iPhone has above the table.
-        let clock: CGFloat = window.width >= 600 ? 24 : window.height < 700 ? 20 : 62
+        let clock = Self.clock(in: window)
         let room = SetupRoom(
             inside: CGSize(width: window.width, height: window.height - clock),
             safeArea: EdgeInsets(top: clock, leading: 0, bottom: 0, trailing: 0)
         )
-        let top: CGFloat = room.isCard ? 24 : 38
         let plates = Frames()
         let table = FamilyTable(
             count: 4, size: room.placeSizes(for: 4, on: .together)[0], widestWord: 60,
-            spread: room.spread(for: 4, on: .together), top: top
+            spread: room.spread(for: 4, on: .together), top: room.barHeight
         ) {
             ForEach(Array(Meal.allCases.enumerated()), id: \.offset) { index, meal in
                 let place = room.place(of: meal)
                 MealPlate(
                     dish: meal.dish, diameter: place.diameter, name: meal.name, isChosen: true,
-                    lettering: room.lettering
+                    lettering: room.lettering, width: place.width
                 )
-                .frame(width: place.width)
                 .background { report(index, to: plates) }
                 .onTable(place.spot, circle: place.diameter)
             }
@@ -132,7 +135,7 @@ struct FamilyTableTests {
         #expect(max(breakfast.maxY, lunch.maxY) + 2 <= dinner.minY - ring, "A name meets the plate below it")
         #expect(breakfast.maxX <= lunch.minX)
         // A ring is as thick round a small dish, and takes up to a point of the space above it.
-        #expect(breakfast.minY - ring >= top - (room.isCard ? 1 : 0), "It is under the bar")
+        #expect(breakfast.minY - ring >= room.barHeight - (room.isCard ? 1 : 0), "It is under the bar")
         #expect(dinner.maxY + 7.5 <= height, "The sheet covers Dinner's name")
         for meal in Meal.allCases {
             let name = Text(meal.name).font(MealPlate.nameFont(room.lettering)).environment(\.dynamicTypeSize, typeSize)
@@ -151,6 +154,13 @@ struct FamilyTableTests {
                 "\(Meal.allCases[index].name) is \(frame.midX - half) to \(frame.midX + half) of \(room.tableWidth)"
             )
         }
+    }
+
+    /// The one it runs on says so itself.
+    @Test func theClockIsAsTallAsThisDevices() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = try #require(scene.windows.first)
+        #expect(window.safeAreaInsets.top == Self.clock(in: window.bounds.size))
     }
 
     /// "Out" has its room before anyone is.
@@ -243,7 +253,8 @@ struct FamilyTableTests {
             for label in [nil, SetupPlace.Tag(text: "3 allergies", isAllergy: true)] {
                 let found = Frames()
                 let table = FamilyTable(
-                    count: 4, size: open.size, widestWord: 60, spread: room.spread(for: 4, on: .family), top: 38
+                    count: 4, size: open.size, widestWord: 60, spread: room.spread(for: 4, on: .family),
+                    top: room.barHeight
                 ) {
                     // Decoration, which the sheet can cover.
                     Color.clear
@@ -305,7 +316,8 @@ struct FamilyTableTests {
         let found = Frames()
 
         let table = FamilyTable(
-            count: count, size: size, widestWord: widestWord, spread: room.spread(for: count, on: step), top: 38
+            count: count, size: size, widestWord: widestWord, spread: room.spread(for: count, on: step),
+            top: room.barHeight
         ) {
             Color.clear
                 .frame(width: size.dish, height: size.dish)

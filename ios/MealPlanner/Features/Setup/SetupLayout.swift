@@ -110,6 +110,9 @@ struct SetupRoom: Equatable {
         shape == .cardBeside ? max(inside.width - SetupLayout.besideWidth, 0) : inside.width
     }
 
+    /// What the bar takes at the top of the table. On a card it is with the words.
+    var barHeight: CGFloat { isCard ? Space.xl : SetupBar.top + SetupBar.height + Space.s }
+
     /// A height on the picture of an iPhone, 852 tall, measured on this one from its safe area.
     func height(drawnAt y: CGFloat) -> CGFloat {
         y * screen.height / 852 - safeArea.top

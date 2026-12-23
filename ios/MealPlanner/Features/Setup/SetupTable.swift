@@ -10,9 +10,36 @@ struct SetupTable: View {
     /// Of everyone's place.
     let size: SetupPlace.Size
     let widestWord: CGFloat
-    /// The room the bar above takes.
-    let top: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// What each thing on the table goes by, from step to step. Things that go by the same id are one
+    /// view, which slides.
+    struct Identities {
+        let step: SetupStep
+        let openPerson: DraftPerson.ID?
+        let isList: Bool
+        let isCard: Bool
+        let reduceMotion: Bool
+
+        /// Beside a card the family stays where it is.
+        func of(_ person: DraftPerson.ID) -> String {
+            let name = person.uuidString
+            return reduceMotion && !isCard ? name + laidForThisStep : name
+        }
+
+        /// Beside a card a dish is a meal to choose, or what everyone sits round, or above a list.
+        /// It stays where it is between two steps that have it as the same one.
+        func of(_ dish: Dish) -> String {
+            let name = dish.rawValue
+            guard reduceMotion else { return name }
+            guard isCard else { return name + laidForThisStep }
+            return name + (isList ? " above a list" : step == .together ? " to choose" : " in the middle")
+        }
+
+        /// With Reduce Motion something laid for another step is another view, so it fades in where
+        /// it lies instead of sliding there.
+        private var laidForThisStep: String { " \(step) \(openPerson?.uuidString ?? "")" }
+    }
 
     private struct Laid<Thing>: Identifiable {
         let id: String
@@ -39,7 +66,7 @@ struct SetupTable: View {
         let isCrowd = Seating.isCrowd(people.count)
         FamilyTable(
             count: people.count, size: size, widestWord: widestWord,
-            spread: room.spread(for: people.count, on: model.step), top: top
+            spread: room.spread(for: people.count, on: model.step), top: room.barHeight
         ) {
             ForEach(dishes) { laid in
                 dish(laid.thing)
@@ -74,7 +101,7 @@ struct SetupTable: View {
             return Meal.allCases.map { meal in
                 let place = room.place(of: meal)
                 return Laid(
-                    id: identity(meal.dish.rawValue),
+                    id: identities.of(meal.dish),
                     thing: TableDish(dish: meal.dish, diameter: place.diameter, meal: meal), spot: place.spot
                 )
             }
@@ -135,7 +162,7 @@ struct SetupTable: View {
         if isPersonOnSheet, !isList {
             return people.filter { $0.id == model.openPersonID }.map { person in
                 Laid(
-                    id: identity(person.id.uuidString),
+                    id: identities.of(person.id),
                     thing: TablePlace(person: person, size: room.openPlace.size, isOnlyOne: true),
                     spot: room.openPlace.spot
                 )
@@ -143,7 +170,7 @@ struct SetupTable: View {
         }
         guard showsPeople else { return [] }
         return zip(people, Seating.seats(for: people.count)).map { person, seat in
-            Laid(id: identity(person.id.uuidString), thing: TablePlace(person: person, size: size), spot: .seat(seat))
+            Laid(id: identities.of(person.id), thing: TablePlace(person: person, size: size), spot: .seat(seat))
         }
     }
 
@@ -176,14 +203,14 @@ struct SetupTable: View {
     }
 
     private func lay(_ dish: Dish, _ diameter: CGFloat, _ spot: TableSpot) -> Laid<TableDish> {
-        Laid(id: identity(dish.rawValue), thing: TableDish(dish: dish, diameter: diameter), spot: spot)
+        Laid(id: identities.of(dish), thing: TableDish(dish: dish, diameter: diameter), spot: spot)
     }
 
-    /// With Reduce Motion something laid for another step is another view, so it fades in where it
-    /// lies instead of sliding there. Beside a card the family stays where it is.
-    private func identity(_ id: String) -> String {
-        guard reduceMotion, !room.isCard else { return id }
-        return "\(id) \(model.step) \(model.openPersonID?.uuidString ?? "")"
+    private var identities: Identities {
+        Identities(
+            step: model.step, openPerson: model.openPersonID, isList: isList, isCard: room.isCard,
+            reduceMotion: reduceMotion
+        )
     }
 
     // MARK: How each is drawn
@@ -198,7 +225,7 @@ struct SetupTable: View {
         } label: {
             MealPlate(
                 dish: dish.dish, diameter: dish.diameter, name: dish.meal?.name, isChosen: isChosen,
-                lettering: room.lettering
+                lettering: room.lettering, width: dish.meal.map { room.place(of: $0).width }
             )
             .contentShape(.rect)
         }
@@ -207,7 +234,6 @@ struct SetupTable: View {
         .accessibilityAddTraits(isChosen == true ? .isSelected : [])
         .allowsHitTesting(dish.meal != nil)
         .accessibilityHidden(dish.meal == nil)
-        .frame(width: dish.meal.map { room.place(of: $0).width })
         .modifier(FadesInPlace())
     }
 
@@ -280,6 +306,10 @@ extension SetupRoom {
         let width: CGFloat
     }
 
+    /// What the card under the meals takes of the window's height, with the space above and below it.
+    /// The card itself is 286 tall on an upright iPad in the usual text size.
+    private static let mealsCardHeight: CGFloat = 360
+
     /// Where a meal is on the table. The sheet covers neither the dish nor its name.
     func place(of meal: Meal) -> MealPlace {
         let (x, y, diameter): (CGFloat, CGFloat, CGFloat) = switch meal {
@@ -296,7 +326,7 @@ extension SetupRoom {
         }
         // There is no picture of them beside a card. As on an iPhone, but as large as there is room
         // for in the middle of what the card leaves.
-        let height = shape == .cardBeside ? inside.height : inside.height - 360
+        let height = shape == .cardBeside ? inside.height : inside.height - Self.mealsCardHeight
         // On the picture, from Breakfast's ring to Dinner's name.
         let (top, bottom): (CGFloat, CGFloat) = (110, 569)
         let scale = min(max(min(tableWidth / 393, (height - 2 * Space.xl) / (bottom - top)), 0.9), 1.5)

@@ -103,6 +103,27 @@ struct SetupDraftTests {
         #expect(SetupDraft.load(from: defaults) == nil)
     }
 
+    /// As it was stored before there was anything about whether the budget had been changed.
+    @Test func aDraftFromAnOlderVersionStillLoads() throws {
+        let suite = "SetupDraftTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let stored = """
+            {"people":[{"id":"6F1B7C0E-3C39-4A52-9C1B-0B6F6E1C8B11","name":"Leo","age":"y","vegetarian":false,\
+            "allergies":["nuts"],"dislikes":"peas","lunchAway":true,"snacks":2,"isMe":false}],\
+            "together":{"breakfast":true,"lunch":false,"dinner":true},"shop":"Aldi","budget":60}
+            """
+        defaults.set(Data(stored.utf8), forKey: "setupDraft.v1")
+        let draft = try #require(SetupDraft.load(from: defaults))
+        let leo = try #require(draft.people.first)
+        #expect(leo == DraftPerson(
+            id: leo.id, name: "Leo", age: .y, allergies: [.nuts], dislikes: "peas", lunchAway: true, snacks: 2
+        ))
+        #expect(draft.together == Together(breakfast: true, lunch: false, dinner: true))
+        #expect(draft.shop == "Aldi")
+        #expect(draft.budget == 60)
+    }
+
     @Test func unreadableDraftLoadsAsNil() throws {
         let suite = "SetupDraftTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

@@ -244,6 +244,88 @@ final class SetupModelTests {
         #expect(model.draft.budget == 75)
     }
 
+    /// Back to the family step for two more adults, and on to the budget again.
+    private func addTwoAdults(_ model: SetupModel) {
+        for _ in SetupStep.allCases { model.back() }
+        for _ in 0..<2 { model.addPerson() }
+        walk(model, to: .budget)
+    }
+
+    @Test func aBudgetNobodyChangedFollowsTheFamily() async {
+        let model = await model()
+        walk(model, to: .budget)
+        #expect(model.draft.budget == 25)
+        addTwoAdults(model)
+        #expect(model.draft.budget == 60)
+        // What the sentence under it says.
+        #expect(model.suggestedBudget == 60)
+        #expect(saved?.budget == 60)
+    }
+
+    @Test func aBudgetTheParentChangedIsKept() async {
+        let model = await model()
+        walk(model, to: .budget)
+        model.draft.budget = 30
+        addTwoAdults(model)
+        #expect(model.draft.budget == 30)
+    }
+
+    @Test func aBudgetChangedBackToTheOldSuggestionIsKept() async {
+        let model = await model()
+        walk(model, to: .budget)
+        model.draft.budget = 30
+        model.draft.budget = 25
+        addTwoAdults(model)
+        #expect(model.draft.budget == 25)
+    }
+
+    @Test(arguments: [(nil, 60), (30, 30), (25, 25)] as [(Int?, Int)])
+    func whetherTheBudgetWasChangedOutlastsTheApp(changedTo: Int?, budget: Int) async {
+        let first = await model()
+        walk(first, to: .budget)
+        if let changedTo {
+            first.draft.budget = 30
+            first.draft.budget = changedTo
+        }
+        let second = SetupModel(app: app)
+        #expect(second.draft == first.draft)
+        addTwoAdults(second)
+        #expect(second.draft.budget == budget)
+    }
+
+    /// Nobody knows whether it was changed.
+    @Test func aBudgetInADraftFromAnOlderVersionIsKept() async {
+        SetupDraft(people: [DraftPerson(name: "Sam")], budget: 75).save(to: defaults)
+        let model = await model()
+        walk(model, to: .budget)
+        #expect(model.draft.budget == 75)
+    }
+
+    /// What is sent is the figure they last saw.
+    @Test func changingSomeoneFromTheCheckLeavesTheBudgetUntilItIsSeenAgain() async throws {
+        let model = await model()
+        model.addPerson()
+        walk(model, to: .confirm)
+        #expect(model.draft.budget == 40)
+        let second = model.draft.people[1].id
+        model.openPerson(second)
+        model.edit(second) { $0.age = .t }
+        model.closePerson()
+        #expect(model.step == .confirm)
+        #expect(model.suggestedBudget == 30)
+        #expect(model.draft.budget == 40)
+        model.back()
+        #expect(model.draft.budget == 30)
+        model.next()
+        model.openPerson(second)
+        model.edit(second) { $0.age = .a }
+        model.closePerson()
+        model.allConfirmed = true
+        await serverHasTheFamily()
+        #expect(await model.finish())
+        #expect(try #require(await households.sent.first).budget == 30)
+    }
+
     // MARK: 5. The tick
 
     @Test func confirmingNeedsTheTick() async {
@@ -492,6 +574,34 @@ final class SetupModelTests {
         #expect(saved == model.draft)
         model.draft.together.breakfast = true
         #expect(saved == model.draft)
+    }
+
+    /// The app closed after them, and opened again.
+    @Test func theFiveMiddleAnswersOutlastTheApp() async {
+        let first = await model()
+        first.addPerson()
+        walk(first, to: .together)
+        first.draft.together = Together(breakfast: true, lunch: true, dinner: false)
+        first.next()
+        first.edit(first.draft.people[1].id) { $0.lunchAway = true }
+        first.next()
+        first.edit(first.draft.people[0].id) { $0.snacks = 3 }
+        first.edit(first.draft.people[1].id) { $0.snacks = 0 }
+        first.next()
+        first.draft.shop = "Aldi"
+        first.next()
+        first.draft.budget = 95
+        #expect(first.step == .budget)
+
+        let second = SetupModel(app: app)
+        #expect(second.draft.together == Together(breakfast: true, lunch: true, dinner: false))
+        #expect(second.draft.people.map(\.lunchAway) == [false, true])
+        #expect(second.draft.people.map(\.snacks) == [3, 0])
+        #expect(second.draft.shop == "Aldi")
+        #expect(second.draft.budget == 95)
+        // And they are still there on the way through.
+        walk(second, to: .confirm)
+        #expect(second.draft == first.draft)
     }
 
     @Test func nothingIsWrittenAfterASignOut() async {

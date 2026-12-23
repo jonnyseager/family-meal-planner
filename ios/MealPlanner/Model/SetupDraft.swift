@@ -28,6 +28,9 @@ struct SetupDraft: Codable, Equatable, Sendable {
     var together = Together(breakfast: false, lunch: false, dinner: true)
     var shop: String?
     var budget: Int?
+    /// The parent has changed the budget, so it stays as they left it. Until then it follows the
+    /// family. Nil in a draft stored before this was kept: nobody knows, so that one stays too.
+    var isBudgetChanged: Bool?
 
     /// About £20 an adult portion a week, to the nearest £5, never under £25.
     var suggestedBudget: Int {
