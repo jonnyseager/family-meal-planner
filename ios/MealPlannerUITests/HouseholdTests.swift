@@ -92,8 +92,11 @@ final class HouseholdTests: XCTestCase {
         code.typeText("O0O0O0")
         waitForKeyboard(in: app)
         add(screenshot(named: "\(name)-join-keyboard-01"))
-        // The keyboard's own key, as a finger does. See `tapKeys` in SignInTests.
-        app.keyboards.buttons["Join:"].tap()
+        // The keyboard's own key, as a finger does. See `tapKeys` in SignInTests. On an iPad
+        // `typeText` sends the keyboard away and back, so the key is waited for until it is still.
+        let done = app.keyboards.buttons["Join:"]
+        _ = waitUntilStill(done)
+        done.tap()
         let refused = app.staticTexts["That code doesn't work. Check it, or ask for a new one."].firstMatch
         XCTAssertTrue(refused.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The keyboard hides the error")

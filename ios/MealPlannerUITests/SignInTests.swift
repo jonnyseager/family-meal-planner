@@ -44,12 +44,11 @@ final class SignInTests: XCTestCase {
         XCUIDevice.shared.orientation = restingOrientation == .portrait ? .landscapeLeft : .portrait
         let send = app.buttons["Email me a code"]
         _ = waitUntilStill(send)
+        // Before the checks, so that a failure has its picture.
+        add(screenshot(named: "turned-keyboard-01"))
         XCTAssertNotEqual(app.frame.width > app.frame.height, wasWide, "The device did not turn")
 
         XCTAssertEqual(email.value as? String, "parent@example.com")
-        // Before the checks, so that a failure has its picture.
-        _ = waitUntilStill(send)
-        add(screenshot(named: "turned-keyboard-01"))
         assertAboveKeyboard(email, in: app)
         assertAboveKeyboard(send, in: app)
     }
@@ -80,6 +79,7 @@ final class SignInTests: XCTestCase {
         // then the field is tapped again, so that it is certainly up.
         _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 3)
         reveal(email, in: app)
+        _ = waitUntilStill(email)
         email.tap()
         waitForKeyboard(in: app)
         if contentSize == nil {
@@ -114,10 +114,8 @@ final class SignInTests: XCTestCase {
         add(screenshot(named: "\(name)-pad-up-01"))
 
         // The sixth digit is enough: no tap on Sign in. After `typeText` the pad may be on its way
-        // out or back, and a tap on a key then can be lost, so it is given time to settle. A tap on
-        // the field brings it back if it has gone, and would close it if it were still there.
+        // out or back, and a tap on a key then can be lost, so it is given time to settle.
         Thread.sleep(forTimeInterval: 2)
-        if !app.keyboards.firstMatch.exists { code.tap() }
         waitForKeyboard(in: app)
         tapKeys("456", in: app)
         let checking = app.buttons["Checking the code"]
@@ -163,9 +161,15 @@ final class SignInTests: XCTestCase {
                 thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "A swipe did not close the pad")
             XCTAssertEqual(code.value as? String, "12345")
+        } else {
+            // On an iPad `typeText` sends the pad away and back, which moves the card. `reveal`
+            // must not look for the link until the pad is back, or it looks where the link was.
+            waitForKeyboard(in: app)
+            _ = waitUntilStill(different)
         }
 
         reveal(different, in: app)
+        _ = waitUntilStill(different)
         different.tap()
         XCTAssertTrue(send.waitForExistence(timeout: 5))
     }

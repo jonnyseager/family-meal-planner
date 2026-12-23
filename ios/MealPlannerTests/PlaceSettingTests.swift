@@ -47,6 +47,16 @@ struct PlaceSettingTests {
         #expect(label < line * 1.5, "The name is on more than one line")
     }
 
+    /// At 402 wide the places are the phone's, and "Christopher" outgrows one only at the largest
+    /// size that is not an accessibility one. The one column has room for the name beside its circle.
+    @Test func aNameTooWideForAPhonesPlaceGoesBesideItsCircle() async throws {
+        let circles = try await circles(for: "longname", width: 402, typeSize: .xxxLarge)
+        #expect(circles.second.minY > circles.first.maxY, "Still two across")
+        // A row is then the setting alone, 120 and its ring, and 20 to the next: the name adds no height.
+        let pitch = circles.second.minY - circles.first.minY
+        #expect(abs(pitch - (120 + 2 * 7 + 20)) < 2, "The name is not beside its circle")
+    }
+
     @Test func theSameNamesAtTheUsualSizeStayTwoAcross() async throws {
         let circles = try await circles(for: "longname", width: 320, typeSize: .large)
         #expect(abs(circles.second.minY - circles.first.minY) < 2)

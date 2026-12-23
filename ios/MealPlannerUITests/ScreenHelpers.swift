@@ -133,7 +133,7 @@ extension XCTestCase {
     @MainActor
     func assertAboveKeyboard(_ element: XCUIElement, in app: XCUIApplication) {
         waitForKeyboard(in: app)
-        let top = keyboardTop(in: app)
+        guard let top = keyboardTop(in: app) else { return XCTFail("The keyboard went") }
         let frame = waitUntilStill(element)
         XCTAssertGreaterThanOrEqual(frame.minY, 0, "\(element) is off the top of the screen")
         XCTAssertLessThanOrEqual(frame.maxY, top, "\(element) is behind the keyboard")
@@ -147,7 +147,7 @@ extension XCTestCase {
         let keyboard = app.keyboards.firstMatch
         let hadKeyboard = keyboard.exists
         if hadKeyboard { waitForKeyboard(in: app) }
-        let bottom = hadKeyboard ? keyboardTop(in: app) : screen.maxY
+        let bottom = (hadKeyboard ? keyboardTop(in: app) : nil) ?? screen.maxY
         var frame = element.frame
         for _ in 0..<8 where !screen.contains(frame) || frame.maxY > bottom {
             // No further than it is off by: a drag of the usual length can take a tall element
@@ -167,11 +167,15 @@ extension XCTestCase {
     /// and the bar of suggestions, above the keys, is not part of that frame at all. An iPad's bar
     /// is 55 tall, is not always there to be asked, and nothing is drawn above it.
     @MainActor
-    private func keyboardTop(in app: XCUIApplication) -> CGFloat {
+    private func keyboardTop(in app: XCUIApplication) -> CGFloat? {
+        // Snapshots, which throw when the thing is missing: a keyboard can go at any moment, and
+        // reading `frame` then fails.
+        guard let keys = try? app.keyboards.firstMatch.snapshot().frame else { return nil }
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
-        var top = app.keyboards.firstMatch.frame.minY - (isPad ? 55 : 0)
+        var top = keys.minY - (isPad ? 55 : 0)
+        // Asked first whether it is there: a snapshot of a bar that is not takes two seconds to say so.
         let bar = app.otherElements["SystemInputAssistantView"].firstMatch
-        if bar.exists, bar.frame.height > 0 { top = min(top, bar.frame.minY) }
+        if bar.exists, let frame = try? bar.snapshot().frame, frame.height > 0 { top = min(top, frame.minY) }
         return isPad ? top : top - 17
     }
 
@@ -215,10 +219,10 @@ extension XCTestCase {
     private func drag(_ app: XCUIApplication, up: Bool, distance: CGFloat = .infinity) {
         let scroll = app.scrollViews.firstMatch
         var low = 0.5
-        if app.keyboards.firstMatch.exists {
+        if let top = keyboardTop(in: app) {
             let frame = scroll.frame
             // Starting just clear of it: a drag that begins on the bar above the keys scrolls nothing.
-            low = min(low, (keyboardTop(in: app) - 20 - frame.minY) / frame.height)
+            low = min(low, (top - 20 - frame.minY) / frame.height)
         }
         var high = min(0.15, low / 3)
         high = max(high, low - distance / scroll.frame.height)
