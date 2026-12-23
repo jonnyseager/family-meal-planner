@@ -1,4 +1,3 @@
-import notify
 import XCTest
 
 /// Signs in as far as is possible offline, keeping a picture of each screen.
@@ -173,10 +172,5 @@ final class SignInTests: XCTestCase {
         _ = waitUntilStill(different)
         different.tap()
         XCTAssertTrue(send.waitForExistence(timeout: 5))
-    }
-
-    /// Lets the call the app is holding finish. Only once its spinner has been seen.
-    private func releaseCall() {
-        notify_post("uk.familymealplanner.offline.release")
     }
 }

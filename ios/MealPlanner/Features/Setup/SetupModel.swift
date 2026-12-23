@@ -202,10 +202,13 @@ final class SetupModel {
 
     // MARK: Finishing
 
+    /// "Plan my week" can be tapped. Once saved it only reads the household, whatever is on screen.
+    var canFinish: Bool { !isSaving && step == .confirm && (isSaved || canContinue) }
+
     /// Sends the family. True once it has been and the app has moved on. Once the server has it,
     /// calling again only reads the household.
     func finish() async -> Bool {
-        guard !isSaving, !isSignedOut, step == .confirm, isSaved || canContinue else { return false }
+        guard canFinish, !isSignedOut else { return false }
         error = nil
         isSaving = true
         defer { isSaving = false }

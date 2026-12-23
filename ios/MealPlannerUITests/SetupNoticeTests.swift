@@ -53,6 +53,27 @@ final class SetupNoticeTests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "It was said again")
     }
 
+    /// Another adult finished first, so none of these answers were kept.
+    @MainActor
+    func testTheFamilyWasAlreadySetUp() {
+        let app = launch(["-signedIn", "setupexists", "-setupDraft", "four"])
+        XCTAssertTrue(app.buttons["That's everyone"].waitForExistence(timeout: 10))
+        answerTheRest(in: app)
+        tick(in: app)
+        let plan = app.buttons["Plan my week"]
+        reveal(plan, in: app)
+        plan.tap()
+
+        let notice = app.alerts["Your family was already set up"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertTrue(notice.staticTexts[alreadySetUp].exists)
+        XCTAssertTrue(app.staticTexts["Ready"].exists)
+        add(screenshot(named: "notice-after-plan-my-week"))
+        notice.buttons["OK"].tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Ready"].isHittable)
+    }
+
     /// A link opened over the notice has its own alert, and the notice comes back after it.
     @MainActor
     func testTheNoticeComesBackAfterTheOtherAlert() {

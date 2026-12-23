@@ -1,3 +1,4 @@
+import notify
 import XCTest
 
 /// What the screen walk-throughs share.
@@ -142,10 +143,17 @@ extension XCTestCase {
     /// in between, as it does at the sixth digit, iOS can bring the pad back for no field at all,
     /// and then nothing closes it.
     @MainActor
-    func tapKeys(_ digits: String, in app: XCUIApplication) {
-        for digit in digits {
-            app.keyboards.keys[String(digit)].firstMatch.tap()
+    func tapKeys(_ text: String, in app: XCUIApplication) {
+        for key in text {
+            app.keyboards.keys[String(key)].firstMatch.tap()
         }
+    }
+
+    /// The last keys can reach the field a moment after they were typed.
+    @MainActor
+    func waitForValue(_ value: String, in field: XCUIElement) {
+        let holdsIt = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [holdsIt], timeout: 10), .completed, "It holds \(field.value ?? "nothing")")
     }
 
     /// The element is on screen, clear of the keyboard. By frames: an `ErrorNote` never counts
@@ -254,5 +262,67 @@ extension XCTestCase {
             withVelocity: .slow,
             thenHoldForDuration: 0.3
         )
+    }
+}
+
+extension XCTestCase {
+    /// Lets the call the app is holding finish. Only once its spinner has been seen.
+    func releaseCall() {
+        notify_post("uk.familymealplanner.offline.release")
+    }
+}
+
+/// The way through family setup.
+extension XCTestCase {
+    /// The title of the last step.
+    var check: String { "Check everyone's allergies" }
+    /// Its switch.
+    var checked: String { "I've checked everyone's allergies" }
+
+    @MainActor
+    func goOn(from button: String = "Next", to heading: String, in app: XCUIApplication) {
+        let next = app.buttons[button]
+        reveal(next, in: app)
+        XCTAssertTrue(next.isEnabled)
+        next.tap()
+        XCTAssertTrue(app.staticTexts[heading].waitForExistence(timeout: 5), "\"\(heading)\" did not come")
+        _ = waitUntilStill(app.staticTexts[heading])
+    }
+
+    @MainActor
+    func choose(_ chip: XCUIElement, in app: XCUIApplication) {
+        reveal(chip, in: app)
+        chip.tap()
+        XCTAssertTrue(chip.isSelected, "\(chip) was not chosen")
+    }
+
+    /// From the family to the allergy check: Leo is out at lunchtime, and the shop is Aldi. With a
+    /// name for them, a picture of each step.
+    @MainActor
+    func answerTheRest(in app: XCUIApplication, pictures: String? = nil) {
+        func keep(_ step: String) {
+            if let pictures { add(screenshot(named: "\(pictures)-\(step)")) }
+        }
+        goOn(from: "That's everyone", to: "Which meals do you usually eat together?", in: app)
+        keep("07-meals")
+        goOn(to: "On school and work days, who's out at lunchtime?", in: app)
+        choose(app.buttons["Leo"], in: app)
+        keep("08-lunch")
+        goOn(to: "How many snacks a day?", in: app)
+        keep("09-snacks")
+        goOn(to: "Where do you usually do your big shop?", in: app)
+        choose(app.buttons["Aldi"], in: app)
+        keep("10-shop")
+        goOn(to: "What's your food budget for the week?", in: app)
+        keep("11-budget")
+        goOn(to: check, in: app)
+    }
+
+    @MainActor
+    func tick(in app: XCUIApplication) {
+        let checked = app.switches[self.checked]
+        reveal(checked, in: app)
+        checked.tap()
+        waitForValue("1", in: checked)
     }
 }

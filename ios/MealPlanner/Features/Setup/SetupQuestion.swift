@@ -1,17 +1,19 @@
 import SwiftUI
 
-/// The words of a middle step: its question, what the answer is for, the answers, and "Next".
-struct SetupQuestion<Answers: View>: View {
+/// The words of a step: its question, what the answer is for, the answers, and at the foot the way on.
+struct SetupQuestion<Answers: View, Foot: View>: View {
     private let title: String
     private let hint: String?
-    private let model: SetupModel
     private let answers: Answers
+    private let foot: Foot
 
-    init(_ title: String, hint: String? = nil, model: SetupModel, @ViewBuilder answers: () -> Answers) {
+    init(
+        _ title: String, hint: String? = nil, @ViewBuilder answers: () -> Answers, @ViewBuilder foot: () -> Foot
+    ) {
         self.title = title
         self.hint = hint
-        self.model = model
         self.answers = answers()
+        self.foot = foot()
     }
 
     var body: some View {
@@ -24,7 +26,52 @@ struct SetupQuestion<Answers: View>: View {
             answers
                 .padding(.top, Space.l)
             Spacer(minLength: Space.xl)
-            PrimaryButton("Next", isEnabled: model.canContinue) { model.next() }
+            foot
+        }
+    }
+}
+
+extension SetupQuestion where Foot == NextButton {
+    /// One of the middle steps.
+    init(_ title: String, hint: String? = nil, model: SetupModel, @ViewBuilder answers: () -> Answers) {
+        self.init(title, hint: hint, answers: answers) { NextButton(model: model) }
+    }
+}
+
+struct NextButton: View {
+    let model: SetupModel
+
+    var body: some View {
+        PrimaryButton("Next", isEnabled: model.canContinue) { model.next() }
+    }
+}
+
+/// A row for each person, on one card. As in the lists of the other steps, the largest text has the
+/// whole width.
+struct FamilyRows<Row: View & Identifiable>: View {
+    let rows: [Row]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            list
+        } else {
+            list
+                .padding(.horizontal, Space.l)
+                .background(Palette.card, in: .rect(cornerRadius: Radius.card))
+        }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                if row.id != rows.first?.id || typeSize.isAccessibilitySize {
+                    Rectangle()
+                        .fill(Palette.line)
+                        .frame(height: 1)
+                }
+                row
+            }
         }
     }
 }

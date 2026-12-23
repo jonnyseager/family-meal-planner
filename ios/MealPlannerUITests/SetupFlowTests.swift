@@ -264,16 +264,6 @@ final class SetupFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func goOn(from button: String = "Next", to heading: String, in app: XCUIApplication) {
-        let next = app.buttons[button]
-        reveal(next, in: app)
-        XCTAssertTrue(next.isEnabled)
-        next.tap()
-        XCTAssertTrue(app.staticTexts[heading].waitForExistence(timeout: 5), "\"\(heading)\" did not come")
-        _ = waitUntilStill(app.staticTexts[heading])
-    }
-
-    @MainActor
     private func goBack(to heading: String, in app: XCUIApplication) {
         let back = app.buttons["Back"]
         reveal(back, in: app)
@@ -303,6 +293,238 @@ final class SetupFlowTests: XCTestCase {
         stepper.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: x, dy: isOneLine ? frame.height / 2 : frame.height - button / 2))
             .tap()
+    }
+
+    // MARK: The allergy check
+
+    /// The whole of setup from nothing, on the screen's own keys, with a picture of every screen.
+    @MainActor
+    func testSetUpAFamilyLight() {
+        let app = launch(["-signedIn", "none"], appearance: .light, contentSize: nil)
+        let start = app.buttons["Start a new household"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        waitForAppearance(.light, beside: start)
+        add(screenshot(named: "setup-00-start"))
+        start.tap()
+
+        let heading = app.staticTexts[title]
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        capture("setup-01-yourself", app: app, top: heading, downTo: done(in: app))
+        fillIn("Sam", in: app, picture: "setup-02-sam")
+        for (name, age, allergies, picture) in [
+            ("Alex", nil, [], "setup-03-alex"), ("Leo", "Age 4 to 6", ["Nuts"], "setup-04-leo"),
+            ("Mia", "Toddler", ["Dairy", "Egg"], "setup-05-mia"),
+        ] as [(String, String?, [String], String)] {
+            let another = app.buttons["Add a person"]
+            reveal(another, in: app)
+            another.tap()
+            XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+            fillIn(name, age: age, allergies: allergies, in: app, picture: picture)
+        }
+        for person in [nine[0], nine[1], nine[2], "Mia, toddler, allergies: dairy, egg"] {
+            XCTAssertTrue(app.buttons[person].exists, "\(person) is not at the table")
+        }
+        add(screenshot(named: "setup-06-family"))
+        answerTheRest(in: app, pictures: "setup")
+
+        // Every allergy, and nothing can be sent before they have been checked.
+        let (plan, checked) = (app.buttons["Plan my week"], app.switches[self.checked])
+        let (leo, both) = (app.buttons["Leo, allergies: nuts"], app.buttons["Leo, allergies: nuts, sesame"])
+        for person in ["Sam, no allergies", "Alex, no allergies", "Leo, allergies: nuts", "Mia, allergies: dairy, egg"] {
+            let row = app.buttons[person]
+            reveal(row, in: app)
+            XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+        }
+        XCTAssertFalse(app.buttons[nine[2]].exists, "A place on the table can be tapped")
+        XCTAssertEqual(checked.value as? String, "0")
+        XCTAssertFalse(plan.isEnabled, "It could be sent unchecked")
+        capture("setup-12-check", app: app, top: app.staticTexts[check], downTo: plan)
+        tick(in: app)
+        XCTAssertTrue(plan.isEnabled)
+
+        reveal(leo, in: app)
+        leo.tap()
+        XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["Name"].value as? String, "Leo")
+        choose(app.buttons["Sesame allergy"], in: app)
+        capture("setup-13-leo-again", app: app, top: app.textFields["Name"], downTo: app.buttons["Remove Leo"])
+        reveal(done(in: app), in: app)
+        done(in: app).tap()
+
+        XCTAssertTrue(app.staticTexts[check].waitForExistence(timeout: 5), "Done did not go back to the check")
+        _ = waitUntilStill(app.staticTexts[check])
+        reveal(both, in: app)
+        XCTAssertFalse(leo.exists)
+        XCTAssertEqual(checked.value as? String, "0", "It is still ticked after a change")
+        XCTAssertFalse(plan.isEnabled)
+        capture("setup-14-check-again", app: app, top: app.staticTexts[check], downTo: plan)
+        tick(in: app)
+        capture("setup-15-checked", app: app, top: app.staticTexts[check], downTo: plan)
+
+        reveal(plan, in: app)
+        plan.tap()
+        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "There was a notice")
+        add(screenshot(named: "setup-16-ready"))
+    }
+
+    @MainActor
+    func testAllergyCheckDark() {
+        for (who, count) in [("four", 4), ("nine", 9)] {
+            let app = open(who, appearance: .dark)
+            answerTheRest(in: app)
+            capture("check-dark-\(who)", app: app, top: app.staticTexts[check], downTo: app.buttons["Plan my week"])
+            assertEveryAllergyIsShown(to: count, in: app)
+            tick(in: app)
+            add(screenshot(named: "check-dark-\(who)-ticked"))
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testAllergyCheckAtTheLargestTextSize() {
+        let app = open("nine", appearance: .light, contentSize: largest)
+        answerTheRest(in: app)
+        capture("check-ax5", app: app, top: app.staticTexts[check], downTo: app.buttons["Plan my week"])
+        assertEveryAllergyIsShown(to: 9, in: app)
+        tick(in: app)
+        let plan = app.buttons["Plan my week"]
+        reveal(plan, in: app)
+        XCTAssertTrue(plan.isEnabled)
+        add(screenshot(named: "check-ax5-ticked"))
+    }
+
+    @MainActor
+    func testAFailedSaveIsSaidAndTriedAgain() {
+        let app = open("four", appearance: .light, scenario: "setupfails")
+        answerTheRest(in: app)
+        tick(in: app)
+        let plan = app.buttons["Plan my week"]
+        reveal(plan, in: app)
+        plan.tap()
+
+        let error = app.staticTexts["You're offline. Check your connection and try again."].firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 10))
+        bringOnScreen(error, in: app)
+        XCTAssertLessThanOrEqual(error.frame.maxY, plan.frame.minY, "It is not above the button")
+        add(screenshot(named: "check-failed"))
+        XCTAssertEqual(app.switches[checked].value as? String, "1", "The tick went")
+        assertEveryAllergyIsShown(to: 4, in: app)
+
+        reveal(plan, in: app)
+        plan.tap()
+        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "There was a notice")
+    }
+
+    /// They do not fit beside a name, so they go under it.
+    @MainActor
+    func testEveryAllergyOnePersonHasIsWrittenOut() {
+        let app = open("four", appearance: .light)
+        answerTheRest(in: app)
+        let leo = app.buttons["Leo, allergies: nuts"]
+        reveal(leo, in: app)
+        let usualHeight = leo.frame.height
+        leo.tap()
+        for allergy in ["Gluten", "Dairy", "Egg", "Fish", "Sesame", "Soy"] {
+            choose(app.buttons["\(allergy) allergy"], in: app)
+        }
+        reveal(done(in: app), in: app)
+        done(in: app).tap()
+        XCTAssertTrue(app.staticTexts[check].waitForExistence(timeout: 5))
+        _ = waitUntilStill(app.staticTexts[check])
+        let row = app.buttons["Leo, allergies: gluten, dairy, egg, fish, nuts, sesame, soy"]
+        XCTAssertTrue(row.exists)
+        bringOnScreen(row, in: app)
+        XCTAssertGreaterThan(row.frame.height, usualHeight)
+        capture("check-every-allergy", app: app, top: app.staticTexts[check], downTo: app.buttons["Plan my week"])
+
+        // The switch, and the words beside it, each turn it over once.
+        let checked = app.switches[self.checked]
+        reveal(checked, in: app)
+        checked.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -20, dy: 0)).tap()
+        waitForValue("1", in: checked)
+        checked.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 40, dy: 0)).tap()
+        waitForValue("0", in: checked)
+    }
+
+    /// The first send fails and a second would not, so two of them would end on Ready.
+    @MainActor
+    func testItIsSentOnceAndNothingElseRespondsMeanwhile() {
+        let app = launch(
+            ["-signedIn", "setupfails", "-setupDraft", "four", "-holdCalls"], appearance: .light, contentSize: nil
+        )
+        XCTAssertTrue(app.buttons["That's everyone"].waitForExistence(timeout: 10))
+        answerTheRest(in: app)
+        tick(in: app)
+        let plan = app.buttons["Plan my week"]
+        reveal(plan, in: app)
+        let button = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: plan.frame.midX, dy: plan.frame.midY))
+        plan.doubleTap()
+
+        let saving = app.buttons["Saving"]
+        XCTAssertTrue(saving.waitForExistence(timeout: 10))
+        XCTAssertFalse(plan.exists)
+        add(screenshot(named: "check-saving"))
+        let others = [saving, app.buttons["Back"], app.buttons["Leo, allergies: nuts"], app.switches[checked]]
+        for element in others {
+            XCTAssertFalse(element.isEnabled, "\(element) responds while it saves")
+            let frame = element.frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        }
+        button.tap()
+        XCTAssertTrue(saving.exists)
+        XCTAssertTrue(app.staticTexts[check].exists)
+        XCTAssertEqual(app.switches[checked].value as? String, "1")
+
+        releaseCall()
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["You're offline. Check your connection and try again."].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Ready"].exists, "It was sent twice")
+
+        reveal(plan, in: app)
+        plan.tap()
+        XCTAssertTrue(saving.waitForExistence(timeout: 10))
+        releaseCall()
+        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+    }
+
+    /// Someone's details, typed on the keys, and Done.
+    @MainActor
+    private func fillIn(
+        _ name: String, age: String? = nil, allergies: [String] = [], in app: XCUIApplication, picture: String
+    ) {
+        let field = app.textFields["Name"]
+        reveal(field, in: app)
+        field.tap()
+        waitForKeyboard(in: app)
+        tapKeys(name, in: app)
+        waitForValue(name, in: field)
+        putKeyboardAway(in: app)
+        if let age { choose(app.buttons[age], in: app) }
+        for allergy in allergies { choose(app.buttons["\(allergy) allergy"], in: app) }
+        scrollToTop(app, top: field)
+        add(screenshot(named: picture))
+        reveal(done(in: app), in: app)
+        done(in: app).tap()
+        XCTAssertTrue(app.buttons["Add a person"].waitForExistence(timeout: 5))
+        _ = waitUntilStill(app.staticTexts[title])
+    }
+
+    /// The first of the family that `-setupDraft` has, each wholly on screen once scrolled to.
+    @MainActor
+    private func assertEveryAllergyIsShown(to count: Int, in app: XCUIApplication) {
+        for person in [
+            "Sam, no allergies", "Alex, no allergies", "Leo, allergies: nuts", "Mia, allergies: dairy",
+            "Ivy, no allergies", "Noah, allergies: gluten, sesame", "Grandma, no allergies",
+            "Grandad, no allergies", "Rose, no allergies",
+        ].prefix(count) {
+            let row = app.buttons[person]
+            XCTAssertTrue(row.exists, "\(person) is not in the check")
+            bringOnScreen(row, in: app)
+        }
     }
 
     // MARK: Someone's details
@@ -521,26 +743,12 @@ final class SetupFlowTests: XCTestCase {
         putKeyboardAway(in: app)
     }
 
-    /// The last keys can reach the field a moment after `typeText` is over.
-    @MainActor
-    private func waitForValue(_ value: String, in field: XCUIElement) {
-        let holdsIt = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [holdsIt], timeout: 10), .completed, "It holds \(field.value ?? "nothing")")
-    }
-
     /// With its return key, which says "Done".
     @MainActor
     private func putKeyboardAway(in app: XCUIApplication) {
         waitForKeyboard(in: app)
         app.keyboards.buttons["Done"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The keyboard stayed")
-    }
-
-    @MainActor
-    private func choose(_ chip: XCUIElement, in app: XCUIApplication) {
-        reveal(chip, in: app)
-        chip.tap()
-        XCTAssertTrue(chip.isSelected, "\(chip) was not chosen")
     }
 
     @MainActor
@@ -557,8 +765,10 @@ final class SetupFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func open(_ who: String, appearance: XCUIDevice.Appearance, contentSize: String? = nil) -> XCUIApplication {
-        let app = launch(["-signedIn", "setup", "-setupDraft", who], appearance: appearance, contentSize: contentSize)
+    private func open(
+        _ who: String, appearance: XCUIDevice.Appearance, contentSize: String? = nil, scenario: String = "setup"
+    ) -> XCUIApplication {
+        let app = launch(["-signedIn", scenario, "-setupDraft", who], appearance: appearance, contentSize: contentSize)
         let heading = app.staticTexts[title]
         XCTAssertTrue(heading.waitForExistence(timeout: 10))
         // With a big family on a small screen the title starts below it, but Sam does not.

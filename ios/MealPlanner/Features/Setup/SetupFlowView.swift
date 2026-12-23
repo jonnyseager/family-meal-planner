@@ -185,19 +185,9 @@ struct SetupFlowView: View {
             case .snacks: SnacksStep(model: model)
             case .shop: ShopStep(model: model)
             case .budget: BudgetStep(model: model)
-            case .confirm: UnbuiltStep(title: "Check everyone's allergies", model: model)
+            case .confirm: AllergyCheckStep(model: model)
             }
         }
-    }
-}
-
-/// Stands in until the step is built: its title, and a button that stays off.
-private struct UnbuiltStep: View {
-    let title: String
-    let model: SetupModel
-
-    var body: some View {
-        SetupQuestion(title, model: model) {}
     }
 }
 

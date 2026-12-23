@@ -121,8 +121,14 @@ struct SetupTable: View {
             ]
         // With too many people for their places, only what they sit round.
         case .budget: [lay(middleDish, size.dish, .middle)]
-        // The check's own dishes come with that step.
-        case .family, .together, .lunch, .confirm: []
+        case .confirm:
+            [
+                lay(.bolognese, 160 * room.scale, .at(room.point(70, 172))),
+                lay(.porridge, 112 * room.scale, .at(room.point(236, 148))),
+                lay(.sandwich, 130 * room.scale, .at(room.point(356, 200))),
+            ]
+        // These have people, or meals to choose, or a strip.
+        case .family, .together, .lunch: []
         }
     }
 

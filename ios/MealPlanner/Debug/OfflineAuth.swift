@@ -7,17 +7,11 @@ import notify
 /// With `-holdCalls` (see `offlineModel`) each instead waits to be released.
 struct OfflineAuth: AuthServicing {
     var isSignedIn = false
-    private var releaseToken: Int32?
+    private var hold: OfflineHold?
 
     init(isSignedIn: Bool = false, holdsCalls: Bool = false) {
         self.isSignedIn = isSignedIn
-        guard holdsCalls else { return }
-        var token: Int32 = 0
-        notify_register_check("uk.familymealplanner.offline.release", &token)
-        // A first check always says yes. Spent here, so that only a release counts.
-        var posted: Int32 = 0
-        notify_check(token, &posted)
-        releaseToken = token
+        if holdsCalls { hold = OfflineHold() }
     }
 
     var sessionChanges: AsyncStream<Bool> {
@@ -33,7 +27,25 @@ struct OfflineAuth: AuthServicing {
     func signOut() async throws {}
 
     private func wait() async throws {
-        guard let releaseToken else { return try await Task.sleep(for: .seconds(3)) }
+        guard let hold else { return try await Task.sleep(for: .seconds(3)) }
+        try await hold.wait()
+    }
+}
+
+/// Holds a call until a test releases it.
+struct OfflineHold {
+    private let releaseToken: Int32
+
+    init() {
+        var token: Int32 = 0
+        notify_register_check("uk.familymealplanner.offline.release", &token)
+        // A first check always says yes. Spent here, so that only a release counts.
+        var posted: Int32 = 0
+        notify_check(token, &posted)
+        releaseToken = token
+    }
+
+    func wait() async throws {
         // A release posted before this is kept until the check, so none is lost. The limit stops a
         // test that never releases from leaving the app waiting. It is well past the 60 seconds
         // XCTest itself can wait after a tap, or the call would be over before the test looked.

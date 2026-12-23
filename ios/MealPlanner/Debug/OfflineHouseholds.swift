@@ -9,8 +9,8 @@ import Foundation
 /// first time. `-signedIn reconnects` can't read the household the first time, and then has none.
 /// `-signedIn unread` is in no household, joins with that code, and then can't read it the first
 /// time. `-signedIn longname` has just joined one whose first adult has a long single name.
-/// `-holdCalls` as well holds each sign-in call until the test posts the Darwin notification
-/// `uk.familymealplanner.offline.release`, or for five minutes.
+/// `-holdCalls` as well holds each sign-in call, and each send of a family, until the test posts
+/// the Darwin notification `uk.familymealplanner.offline.release`, or for five minutes.
 ///
 /// For family setup: `-signedIn setup` is in a household with nobody in it, `setupfails` too but
 /// the first send of the family fails as offline, `setupexists` too but the send finds that there
@@ -34,7 +34,7 @@ func offlineModel(arguments: [String]) -> AppModel? {
     draft.flatMap(offlineDraft)?.save(to: defaults)
     let app = AppModel(
         auth: OfflineAuth(isSignedIn: scenario != nil, holdsCalls: arguments.contains("-holdCalls")),
-        households: OfflineHouseholds(scenario: scenario),
+        households: OfflineHouseholds(scenario: scenario, holdsCalls: arguments.contains("-holdCalls")),
         defaults: defaults
     )
     // Or an adult already in a household is taken straight to Ready.
@@ -74,9 +74,11 @@ actor OfflineHouseholds: HouseholdServicing {
     private let people: [MemberSummary]
     /// Whether the call that `nolist`, `reconnects`, `unread` and `setupfails` fail once has been tried.
     private var hasFailed = false
+    private let hold: OfflineHold?
 
-    init(scenario: String?) {
+    init(scenario: String?, holdsCalls: Bool = false) {
         self.scenario = scenario
+        hold = holdsCalls ? OfflineHold() : nil
         let names: [(String, AgeBand)] = scenario == "crowd"
             ? [("Sam", .a), ("Alex", .a), ("Grandma and Grandad", .a), ("Mia", .a)]
             : scenario == "longname" ? [("Christopher", .a), ("Sam", .a)]
@@ -107,6 +109,7 @@ actor OfflineHouseholds: HouseholdServicing {
 
     func invite() async throws -> String { "K7M2PQ" }
     func finishSetup(_ draft: SetupDraft) async throws {
+        try await hold?.wait()
         try failFirst(for: "setupfails")
         if scenario == "setupexists" {
             household = summary(memberCount: people.count)

@@ -7,16 +7,17 @@ func allergyTag(_ allergies: Set<Allergen>) -> String? {
 
 /// Everything about a person, for VoiceOver: "Leo, age 4 to 6, allergies: nuts". Names every allergy.
 func placeDescription(_ person: DraftPerson) -> String {
+    describe(person, [person.isMe ? "you" : nil, person.age.short.lowercased()].compactMap { $0 })
+}
+
+/// Who someone is and every allergy they have, for VoiceOver: "Leo, allergies: nuts".
+func allergyDescription(_ person: DraftPerson) -> String { describe(person, []) }
+
+private func describe(_ person: DraftPerson, _ details: [String]) -> String {
     let name = person.trimmedName.isEmpty ? "Someone with no name yet" : person.trimmedName
     let summary = allergySummary(person.allergies).lowercased()
-    return [
-        name,
-        person.isMe ? "you" : nil,
-        person.age.short.lowercased(),
-        person.allergies.isEmpty ? summary : "allergies: \(summary)",
-    ]
-    .compactMap { $0 }
-    .joined(separator: ", ")
+    return ([name] + details + [person.allergies.isEmpty ? summary : "allergies: \(summary)"])
+        .joined(separator: ", ")
 }
 
 /// One person's place at the family table: their plate, their name and a label.

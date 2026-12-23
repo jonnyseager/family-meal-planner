@@ -410,6 +410,92 @@ final class SetupModelTests {
         #expect(model.allConfirmed)
     }
 
+    // MARK: The check
+
+    /// Name and allergies, as each row has them.
+    private func shown(_ model: SetupModel) -> [String] {
+        AllergyCheckStep(model: model).rows.map { "\($0.name): \($0.allergies)" }
+    }
+
+    /// Name and allergies, as the server is sent them.
+    private func toBeSent(_ draft: SetupDraft) -> [String] {
+        draft.memberRows().map { row in
+            "\(row.name): \(row.allergies.isEmpty ? "No allergies" : row.allergies.map(\.label).joined(separator: ", "))"
+        }
+    }
+
+    @Test func everyAllergenOnePersonHasIsInTheirRow() async throws {
+        let model = await model()
+        model.addPerson()
+        walk(model, to: .confirm)
+        let id = model.draft.people[1].id
+        for allergen in Allergen.allCases {
+            model.edit(id) { $0.allergies.insert(allergen) }
+            // At that moment, and nobody else's.
+            #expect(try #require(AllergyCheckStep(model: model).rows.last).allergies.contains(allergen.label))
+            #expect(shown(model) == toBeSent(model.draft))
+        }
+        #expect(shown(model) == ["Sam: No allergies", "Sam: Gluten, Dairy, Egg, Fish, Nuts, Sesame, Soy"])
+        for allergen in Allergen.allCases {
+            model.edit(id) { $0.allergies.remove(allergen) }
+            #expect(try #require(AllergyCheckStep(model: model).rows.last).allergies.contains(allergen.label) == false)
+            #expect(shown(model) == toBeSent(model.draft))
+        }
+    }
+
+    @Test func removingSomeoneTakesTheirRowAway() async {
+        let model = await model()
+        for _ in 0..<2 { model.addPerson() }
+        for (index, name) in ["Sam", "Leo", "Mia"].enumerated() { model.draft.people[index].name = name }
+        model.draft.people[1].allergies = [.nuts]
+        model.draft.people[2].allergies = [.dairy, .egg]
+        walk(model, to: .confirm)
+        #expect(shown(model) == ["Sam: No allergies", "Leo: Nuts", "Mia: Dairy, Egg"])
+        let leo = model.draft.people[1].id
+        model.openPerson(leo)
+        model.removePerson(leo)
+        #expect(model.step == .confirm)
+        #expect(shown(model) == ["Sam: No allergies", "Mia: Dairy, Egg"])
+        #expect(!AllergyCheckStep(model: model).rows.map(\.id).contains(leo))
+        #expect(shown(model) == toBeSent(model.draft))
+    }
+
+    @Test func twoPeopleWithOneNameKeepTheirOwnAllergies() async throws {
+        let model = await model()
+        model.addPerson()
+        walk(model, to: .confirm)
+        let (first, second) = (model.draft.people[0].id, model.draft.people[1].id)
+        #expect(model.draft.people.map(\.name) == ["Sam", "Sam"])
+        model.edit(second) { $0.allergies = [.nuts] }
+        #expect(shown(model) == ["Sam: No allergies", "Sam: Nuts"])
+        model.edit(first) { $0.allergies = [.egg] }
+        #expect(shown(model) == ["Sam: Egg", "Sam: Nuts"])
+        #expect(AllergyCheckStep(model: model).rows.map(\.id) == [first, second])
+        model.allConfirmed = true
+        await serverHasTheFamily()
+        let onScreen = shown(model)
+        #expect(await model.finish())
+        #expect(onScreen == toBeSent(try #require(await households.sent.first)))
+    }
+
+    /// Spaces round a name are neither shown nor sent.
+    @Test func theCheckHasNamesAsTheyAreSent() async {
+        let model = await model()
+        walk(model, to: .confirm)
+        model.draft.people[0].name = " Sam \n"
+        #expect(shown(model) == ["Sam: No allergies"])
+        #expect(shown(model) == toBeSent(model.draft))
+    }
+
+    @Test func theCheckIsReadOutInFull() {
+        #expect(allergyDescription(DraftPerson(name: "Leo", age: .y, allergies: [.nuts])) == "Leo, allergies: nuts")
+        #expect(allergyDescription(DraftPerson(name: "Sam", isMe: true)) == "Sam, no allergies")
+        #expect(
+            allergyDescription(DraftPerson(name: "Noah", allergies: Set(Allergen.allCases)))
+                == "Noah, allergies: gluten, dairy, egg, fish, nuts, sesame, soy"
+        )
+    }
+
     // MARK: Summary
 
     @Test func theAllergySummaryNamesThemInOrder() {
@@ -1073,6 +1159,30 @@ final class SetupModelTests {
         await households.resolveCurrent(0, with: .success(summary(memberCount: 1)))
         #expect(await finish.value)
         #expect(model.isLocked)
+    }
+
+    /// "Plan my week".
+    @Test func itCanBeFinishedOnceTickedAndNotWhileItIs() async {
+        let model = await model()
+        walk(model, to: .budget)
+        #expect(!model.canFinish)
+        model.next()
+        #expect(!model.canFinish)
+        model.allConfirmed = true
+        #expect(model.canFinish)
+
+        await households.hold()
+        let finish = Task { await model.finish() }
+        await eventually { await households.sent.count == 1 }
+        #expect(!model.canFinish)
+        await households.release()
+        await eventually { await households.heldCurrent == 1 }
+        #expect(!model.canFinish)
+        await households.resolveCurrent(0, with: .failure(ServiceError.offline))
+        #expect(await finish.value == false)
+        // Saved, but not read back.
+        #expect(model.isLocked)
+        #expect(model.canFinish)
     }
 
     // MARK: 13. Notices
