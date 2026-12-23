@@ -345,6 +345,15 @@ Screen copy:
 
 ### Task 8: Family setup flow
 
+> **Where this stands, 23 Dec 2026.** The model and its tests are done (`SetupModel.swift`, `SetupModelTests.swift`: step 1, and steps 2 to 4 for the model). The screens wait for Jonny to choose between three designs: A Laying the table, B In a sentence, C Colour bands.
+>
+> **The screens must also do these**, which the model's review turned up:
+> - **Say so when the server already had a family** (`wasAlreadySetUp`). It may be another adult's, or this parent's earlier version without an allergy they have since added. The app is on Ready before `finish()` returns, so the notice has to live outside the setup screens, as `showsAlreadyInHousehold` does, or nobody sees it. The wording is Jonny's to approve.
+> - Use `setMe` for "This is me", never a binding to `isMe`: two people marked as me would block the first step with no reason shown.
+> - Disable every field while `isSaving`, and once `isSaved`: the model ignores changes then.
+> - Keep "Add a person" off the allergy check. A blank name there would be saved as "Someone".
+> - Until allergies can be seen and changed after setup (the Family tab), nobody can check what the server holds. Don't put the app in front of real families before then.
+
 **Files:**
 - Create: `ios/MealPlanner/Features/Setup/SetupFlowView.swift`, `SetupModel.swift`, `FamilyStepView.swift`, `PersonEditor.swift`, `TogetherStepView.swift`, `LunchStepView.swift`, `SnacksStepView.swift`, `ShopStepView.swift`, `BudgetStepView.swift`, `ConfirmAllergiesView.swift`
 - Create: `ios/MealPlannerTests/SetupModelTests.swift`, `ios/MealPlannerUITests/SetupFlowUITests.swift`
