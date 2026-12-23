@@ -179,33 +179,24 @@ struct SetupFlowView: View {
         } else {
             switch model.step {
             case .family: FamilyStep(model: model, isList: isList, isCard: isCard)
-            case .together: unbuilt("Which meals do you usually eat together?")
-            case .lunch: unbuilt("On school and work days, who's out at lunchtime?")
-            case .snacks: unbuilt("How many snacks a day?")
-            case .shop: unbuilt("Where do you usually do your big shop?")
-            case .budget: unbuilt("What's your food budget for the week?")
-            case .confirm: unbuilt("Check everyone's allergies")
+            case .together: MealsStep(model: model, isList: isList)
+            case .lunch: LunchStep(model: model, isList: isList)
+            case .snacks: SnacksStep(model: model)
+            case .shop: ShopStep(model: model)
+            case .budget: BudgetStep(model: model)
+            case .confirm: UnbuiltStep(title: "Check everyone's allergies", model: model)
             }
         }
     }
-
-    private func unbuilt(_ title: String) -> some View {
-        UnbuiltStep(title: title, isEnabled: model.canContinue) { model.next() }
-    }
 }
 
-/// Stands in until the step is built: its title, and the way on.
+/// Stands in until the step is built: its title, and a button that stays off.
 private struct UnbuiltStep: View {
     let title: String
-    let isEnabled: Bool
-    let action: () -> Void
+    let model: SetupModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScreenTitle(title, font: .questionRubik)
-            Spacer(minLength: Space.xl)
-            PrimaryButton("Next", isEnabled: isEnabled, action: action)
-        }
+        SetupQuestion(title, model: model) {}
     }
 }
 

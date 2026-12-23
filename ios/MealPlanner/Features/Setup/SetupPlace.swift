@@ -25,7 +25,7 @@ struct SetupPlace: View {
     enum Lettering: CaseIterable {
         case usual, large
 
-        var nameFont: Font {
+        fileprivate var nameFont: Font {
             .custom("Rubik", size: self == .large ? 24 : 18, relativeTo: .title).weight(.semibold)
         }
 
@@ -65,6 +65,9 @@ struct SetupPlace: View {
     let size: Size
     /// Their name is being asked for, so with none yet its line is only kept for it.
     var isBeingNamed = false
+    /// Nil on every step but lunch. There everyone keeps room for "Out", so that nobody's plate
+    /// moves when one is cleared.
+    var isOut: Bool?
 
     static func name(of person: DraftPerson) -> String {
         person.trimmedName.isEmpty ? "Add a name" : person.trimmedName
@@ -72,7 +75,7 @@ struct SetupPlace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlateDisc(name: person.name, index: index, diameter: size.plate)
+            PlateDisc(name: person.name, index: index, diameter: size.plate, isEmpty: isOut ?? false)
             Text(isBeingNamed && person.trimmedName.isEmpty ? " " : Self.name(of: person))
                 .font(size.lettering.nameFont)
                 .foregroundStyle(Palette.ink)
@@ -80,9 +83,10 @@ struct SetupPlace: View {
                 .fixedSize(horizontal: false, vertical: true)
                 // 15 below the coloured circle.
                 .padding(.top, 15 - PlateDisc.ring)
-            if let tag {
+            if let tag = isOut == nil ? tag : Tag(text: "Out") {
                 TagLabel(tag: tag, font: size.lettering.tagFont)
                     .padding(.top, 5)
+                    .opacity(isOut == false ? 0 : 1)
             }
         }
         .frame(maxWidth: .infinity)
@@ -153,7 +157,10 @@ struct AddPlace: View {
                 }
                 .frame(width: diameter, height: diameter)
             Text(isCrowd ? "Add" : "Add a person")
-                .font(.custom("Rubik", size: size.lettering == .large ? 20 : isCrowd ? 18 : 16, relativeTo: .title).weight(.semibold))
+                .font(
+                    .custom("Rubik", size: size.lettering == .large ? 20 : isCrowd ? 18 : 16, relativeTo: .title)
+                        .weight(.semibold)
+                )
                 .foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -164,10 +171,12 @@ struct AddPlace: View {
 
 #if DEBUG
 #Preview {
+    let size = SetupPlace.Size(plate: 84, dish: 150)
     PreviewPair {
-        SetupPlace(person: DraftPerson(name: "Sam"), index: 0, tag: .init(text: "You"), size: .init(plate: 84, dish: 150))
-        SetupPlace(person: DraftPerson(name: "Leo"), index: 2, tag: .init(text: "Nuts", isAllergy: true), size: .init(plate: 84, dish: 150))
-        AddPlace(size: .init(plate: 84, dish: 150), isCrowd: false)
+        SetupPlace(person: DraftPerson(name: "Sam"), index: 0, tag: .init(text: "You"), size: size)
+        SetupPlace(person: DraftPerson(name: "Leo"), index: 2, tag: .init(text: "Nuts", isAllergy: true), size: size)
+        SetupPlace(person: DraftPerson(name: "Mia"), index: 3, tag: nil, size: size, isOut: true)
+        AddPlace(size: size, isCrowd: false)
     }
 }
 #endif

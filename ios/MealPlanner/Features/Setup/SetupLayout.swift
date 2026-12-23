@@ -141,6 +141,19 @@ struct SetupRoom: Equatable {
         return [.init(plate: 128, dish: 250, lettering: .large)] + sizes
     }
 
+    /// How the pictures spread everyone out on a step.
+    func spread(for count: Int, on step: SetupStep) -> Spread {
+        // Only the family step has "Add a person" under the dish.
+        if isCard { return Spread(reach: 0.28, rows: [0.3, 0.62], middle: step == .family ? [0.52, 0.84] : [0.44]) }
+        if Seating.isCrowd(count) { return Spread(reach: 0.332, rows: [], middle: []) }
+        return switch step {
+        case .lunch: Spread(reach: 0.297, rows: [0.27, 0.63], middle: [0.44])
+        case .budget: Spread(reach: 0.341, rows: [0.41, 0.59], middle: [0.53])
+        case .family, .together, .snacks, .shop, .confirm:
+            Spread(reach: 0.317, rows: [0.13, 0.3], middle: [0.41, 0.7])
+        }
+    }
+
     /// The largest places with room for the widest word anyone has, which is a different width in
     /// each lettering. Nil when it fits in none.
     func placeSize(

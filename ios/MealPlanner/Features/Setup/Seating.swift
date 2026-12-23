@@ -33,6 +33,16 @@ enum Seating {
     }
 }
 
+/// How a step's picture spreads up to four people over its table.
+struct Spread: Equatable {
+    /// From the middle of the table to the outer columns, as a share of its width.
+    let reach: CGFloat
+    /// How much of the height to spare is above each row of people, and above each thing in the
+    /// middle. With another number of rows, as from five people, they share it evenly.
+    let rows: [CGFloat]
+    let middle: [CGFloat]
+}
+
 /// Where something goes on the table.
 enum TableSpot: Equatable {
     case seat(Seat)
@@ -69,7 +79,7 @@ struct FamilyTable: Layout {
     let size: SetupPlace.Size
     /// The widest word anyone has, which has to fit in their place.
     let widestWord: CGFloat
-    let isCard: Bool
+    let spread: Spread
     /// The room the bar above takes.
     let top: CGFloat
 
@@ -171,7 +181,9 @@ struct FamilyTable: Layout {
             // Room to spare goes between the rows. Everything moves down by more than the row above
             // it, so nothing that was apart can meet.
             let spare = max(height - least[index].bottom - Space.l, 0)
-            let shares = shares(rows: stack.count, isMiddle: index == 1)
+            let drawn = index == 0 ? spread.rows : spread.middle
+            let shares = Seating.isCrowd(count) || drawn.count != stack.count
+                ? stack.indices.map { CGFloat($0 + 1) / CGFloat(stack.count + 1) } : drawn
             for (row, items) in stack.enumerated() {
                 let centre = least[index].centres[row] + spare * shares[row]
                 for item in items {
@@ -187,7 +199,7 @@ struct FamilyTable: Layout {
     /// The width of a place, and how far the outer columns are from the middle one.
     private func columns(across width: CGFloat) -> (place: CGFloat, reach: CGFloat) {
         let widest = max(Self.widestPlace(across: width, size: size), 0)
-        let drawn = width * (isCard ? 0.28 : Seating.isCrowd(count) ? 0.332 : 0.317)
+        let drawn = width * spread.reach
         let toDish = size.dish / 2 + Self.sideGap
         let place = min(max(widestWord, size.rim, 2 * (drawn - toDish)), widest)
         // As drawn, unless a long word needs the plates nearer the edge.
@@ -207,18 +219,5 @@ struct FamilyTable: Layout {
             centres.append(centre)
         }
         return (centres, bottoms.values.max() ?? top)
-    }
-
-    /// How much of the room to spare is above each row. Up to four, as in the pictures.
-    private func shares(rows: Int, isMiddle: Bool) -> [CGFloat] {
-        if !Seating.isCrowd(count), rows == 2 {
-            return switch (isMiddle, isCard) {
-            case (false, false): [0.13, 0.3]
-            case (true, false): [0.41, 0.7]
-            case (false, true): [0.3, 0.62]
-            case (true, true): [0.52, 0.84]
-            }
-        }
-        return (0..<rows).map { CGFloat($0 + 1) / CGFloat(rows + 1) }
     }
 }

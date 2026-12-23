@@ -47,6 +47,13 @@ struct ComponentGallery: View {
                 }
                 NumberStepper(value: $snacks, range: 0...3, label: "Snacks a day")
                 NumberStepper(value: $budget, range: 10...500, step: 5, label: "Weekly budget") { "£\($0)" }
+                NumberStepper(
+                    value: $snacks, range: 0...3, label: "Leo", spokenLabel: "Snacks a day for Leo",
+                    person: FamilyPerson(name: "Leo", index: 2)
+                )
+                NumberStepper(
+                    value: $budget, range: 10...500, step: 5, label: "Weekly budget, large", style: .large
+                ) { "£\($0)" }
 
                 heading("Code")
                 CodeField(.invite, text: $code, label: "Gallery code", isWrong: false, isFocused: $isTypingCode)

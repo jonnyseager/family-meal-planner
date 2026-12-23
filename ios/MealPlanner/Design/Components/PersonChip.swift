@@ -4,11 +4,13 @@ import SwiftUI
 struct PersonChip: View {
     private let name: String
     private let index: Int
-    @ScaledMetric private var diameter: CGFloat = 28
+    @ScaledMetric private var diameter: CGFloat
 
-    init(name: String, index: Int) {
+    /// `diameter` is at the default text size.
+    init(name: String, index: Int, diameter: CGFloat = 28) {
         self.name = name
         self.index = index
+        _diameter = ScaledMetric(wrappedValue: diameter)
     }
 
     /// Which of the person colours this chip uses.

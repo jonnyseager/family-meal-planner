@@ -228,6 +228,8 @@ final class SetupModelTests {
         for _ in 0..<30 { model.addPerson() }
         walk(model, to: .budget)
         #expect(model.draft.budget == 500)
+        // What the screen says families like this one spend.
+        #expect(model.suggestedBudget == 500)
     }
 
     @Test func aBudgetAlreadyThereIsKept() async {

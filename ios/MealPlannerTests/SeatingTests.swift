@@ -58,24 +58,93 @@ struct FamilyTableTests {
     @Test(arguments: windows, [DynamicTypeSize.large, .xxxLarge])
     func noTwoPlacesMeet(window: CGSize, typeSize: DynamicTypeSize) throws {
         let width = room(window).tableWidth
-        for count in 1...12 {
-            // Every place as tall as it gets, or with nothing under the name.
-            for person in [DraftPerson(name: "Mum and Dad", allergies: [.nuts]), DraftPerson(name: "Jo")] {
-                let laid = try lay(Array(repeating: person, count: count), in: window, typeSize: typeSize)
-                let frames = laid.frames
-                try #require(frames.count == count + 2)
-                for (index, frame) in frames.enumerated() {
-                    #expect(frame.minX >= 0 && frame.maxX <= width, "Number \(index) of \(count) is off the side")
-                    #expect(frame.minY >= 38 && frame.maxY <= laid.height, "Number \(index) of \(count) is off the table")
-                    for other in frames.indices.dropFirst(index + 1) {
-                        // 12 apart, less any rounding.
+        for (step, counts) in [(SetupStep.family, 1...12), (.lunch, 1...12), (.budget, 1...4)] {
+            for count in counts {
+                // Every place as tall as it gets, or with nothing under the name.
+                for person in [DraftPerson(name: "Mum and Dad", allergies: [.nuts]), DraftPerson(name: "Jo")] {
+                    let laid = try lay(
+                        Array(repeating: person, count: count), in: window, typeSize: typeSize, on: step
+                    )
+                    let frames = laid.frames
+                    let which = "of \(count) on \(step)"
+                    try #require(frames.count == count + (step == .family ? 2 : 1))
+                    for (index, frame) in frames.enumerated() {
+                        #expect(frame.minX >= 0 && frame.maxX <= width, "Number \(index) \(which) is off the side")
                         #expect(
-                            !frame.insetBy(dx: 0, dy: -11.5).intersects(frames[other]),
-                            "Numbers \(index) and \(other) of \(count) are too close"
+                            frame.minY >= 38 && frame.maxY <= laid.height, "Number \(index) \(which) is off the table"
                         )
+                        for other in frames.indices.dropFirst(index + 1) {
+                            // 12 apart, less any rounding.
+                            #expect(
+                                !frame.insetBy(dx: 0, dy: -11.5).intersects(frames[other]),
+                                "Numbers \(index) and \(other) \(which) are too close"
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+
+    /// The meals to choose are at drawn points, so nothing in the layout keeps them apart. A chosen
+    /// one has a ring as well.
+    @Test(arguments: windows, [DynamicTypeSize.large, .xxxLarge])
+    func noMealMeetsAnother(window: CGSize, typeSize: DynamicTypeSize) throws {
+        // The clock takes most of what a tall iPhone has above the table.
+        let clock: CGFloat = window.width >= 600 ? 24 : window.height < 700 ? 20 : 62
+        let room = SetupRoom(
+            inside: CGSize(width: window.width, height: window.height - clock),
+            safeArea: EdgeInsets(top: clock, leading: 0, bottom: 0, trailing: 0)
+        )
+        let top: CGFloat = room.isCard ? 24 : 38
+        let plates = Frames()
+        let table = FamilyTable(
+            count: 4, size: room.placeSizes(for: 4, on: .together)[0], widestWord: 60,
+            spread: room.spread(for: 4, on: .together), top: top
+        ) {
+            ForEach(Array(Meal.allCases.enumerated()), id: \.offset) { index, meal in
+                let place = room.place(of: meal)
+                MealPlate(
+                    dish: meal.dish, diameter: place.diameter, name: meal.name, isChosen: true,
+                    lettering: room.lettering
+                )
+                .frame(width: place.width)
+                .background { report(index, to: plates) }
+                .onTable(place.spot, circle: place.diameter)
+            }
+        }
+        .frame(width: room.tableWidth)
+        .coordinateSpace(.named("table"))
+        .environment(\.dynamicTypeSize, typeSize)
+        let height = try #require(ImageRenderer(content: table).uiImage).size.height
+
+        let ring = MealPlate.ring
+        let (breakfast, lunch, dinner) = try (
+            #require(plates.all[0]), #require(plates.all[1]), #require(plates.all[2])
+        )
+        #expect(max(breakfast.maxY, lunch.maxY) + 2 <= dinner.minY - ring, "A name meets the plate below it")
+        #expect(breakfast.maxX <= lunch.minX)
+        #expect(breakfast.minX >= 0 && lunch.maxX <= room.tableWidth)
+        #expect(breakfast.minY - ring >= top, "It is under the bar")
+        #expect(dinner.maxY + 7.5 <= height, "The sheet covers Dinner's name")
+        for meal in Meal.allCases {
+            let name = Text(meal.name).font(MealPlate.nameFont(room.lettering)).environment(\.dynamicTypeSize, typeSize)
+            let width = try #require(ImageRenderer(content: name).uiImage).size.width
+            let place = room.place(of: meal)
+            #expect(width <= place.width, "\(meal.name) has no room for its name")
+            #expect(place.diameter <= place.width, "\(meal.name) is wider than its button")
+        }
+    }
+
+    /// "Out" has its room before anyone is.
+    @Test func clearingAPlaceMovesNobody() throws {
+        let window = CGSize(width: 402, height: 874)
+        for count in [4, 7] {
+            let names = Array(repeating: "Jo", count: count)
+            let nobody = names.map { DraftPerson(name: $0) }
+            let everybody = names.map { DraftPerson(name: $0, lunchAway: true) }
+            #expect(try lay(nobody, in: window, typeSize: .large, on: .lunch).frames
+                == lay(everybody, in: window, typeSize: .large, on: .lunch).frames)
         }
     }
 
@@ -119,7 +188,9 @@ struct FamilyTableTests {
         let room = room(window)
         let words = try widestWords(of: family, typeSize: .large)
         #expect(room.placeSize(for: 4, on: .family, widestWords: words)?.plate == plate)
-        #expect(room.placeSize(for: 4, on: .family, widestWords: Self.words(60))?.plate == (window.height < 700 ? 68 : 84))
+        #expect(
+            room.placeSize(for: 4, on: .family, widestWords: Self.words(60))?.plate == (window.height < 700 ? 68 : 84)
+        )
         #expect(room.placeSize(for: 4, on: .family, widestWords: Self.words(160)) == nil)
     }
 
@@ -154,7 +225,9 @@ struct FamilyTableTests {
         for name in ["Jo", "Grandma and Grandad", "Christopherson"] {
             for label in [nil, SetupPlace.Tag(text: "3 allergies", isAllergy: true)] {
                 let found = Frames()
-                let table = FamilyTable(count: 4, size: open.size, widestWord: 60, isCard: false, top: 38) {
+                let table = FamilyTable(
+                    count: 4, size: open.size, widestWord: 60, spread: room.spread(for: 4, on: .family), top: 38
+                ) {
                     // Decoration, which the sheet can cover.
                     Color.clear
                         .frame(width: 160, height: 160)
@@ -199,8 +272,8 @@ struct FamilyTableTests {
         return widths
     }
 
-    /// Where everyone is, then "Add a person" and then the dish, on a table with the least height it can have, or
-    /// that of the picture.
+    /// Where everyone is, then "Add a person" on the family step, and then the dish, on a table with
+    /// the least height it can have, or that of the picture.
     private func lay(
         _ people: [DraftPerson], in window: CGSize, typeSize: DynamicTypeSize, on step: SetupStep = .family
     ) throws -> (frames: [CGRect], height: CGFloat, hasRoom: Bool) {
@@ -214,26 +287,33 @@ struct FamilyTableTests {
         let widestWord = try #require(widestWords[size.lettering])
         let found = Frames()
 
-        let table = FamilyTable(count: count, size: size, widestWord: widestWord, isCard: room.isCard, top: 38) {
+        let table = FamilyTable(
+            count: count, size: size, widestWord: widestWord, spread: room.spread(for: count, on: step), top: 38
+        ) {
             Color.clear
                 .frame(width: size.dish, height: size.dish)
                 .background { report(count + 1, to: found) }
                 .onTable(.middle, circle: size.dish)
             ForEach(Array(zip(people, Seating.seats(for: count)).enumerated()), id: \.offset) { index, place in
-                SetupPlace(person: place.0, index: index, tag: .family(place.0), size: size)
+                SetupPlace(
+                    person: place.0, index: index, tag: step == .family ? .family(place.0) : nil, size: size,
+                    isOut: step == .lunch ? place.0.lunchAway : nil
+                )
                     .background { report(index, to: found) }
                     .onTable(.seat(place.1), circle: size.rim)
             }
-            AddPlace(size: size, isCrowd: isCrowd)
-                .background { report(count, to: found) }
-                .onTable(
-                    Seating.addSeat(for: count).map(TableSpot.seat) ?? .underMiddle,
-                    circle: AddPlace.diameter(size: size, isCrowd: isCrowd)
-                )
+            if step == .family {
+                AddPlace(size: size, isCrowd: isCrowd)
+                    .background { report(count, to: found) }
+                    .onTable(
+                        Seating.addSeat(for: count).map(TableSpot.seat) ?? .underMiddle,
+                        circle: AddPlace.diameter(size: size, isCrowd: isCrowd)
+                    )
+            }
         }
         .frame(width: room.tableWidth)
         // The picture's table has room to spare for four.
-        .frame(minHeight: isCrowd ? 0 : 531)
+        .frame(minHeight: isCrowd ? 0 : step == .family ? 531 : step == .lunch ? 497 : 381)
         .coordinateSpace(.named("table"))
         .environment(\.dynamicTypeSize, typeSize)
 

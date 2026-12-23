@@ -106,9 +106,13 @@ final class SetupModel {
         returnsToCheck = false
         error = nil
         if new == .budget, draft.budget == nil {
-            let range = Self.budgetRange
-            draft.budget = min(max(draft.suggestedBudget, range.lowerBound), range.upperBound)
+            draft.budget = suggestedBudget
         }
+    }
+
+    /// What families like this one often spend, and where the budget starts.
+    var suggestedBudget: Int {
+        min(max(draft.suggestedBudget, Self.budgetRange.lowerBound), Self.budgetRange.upperBound)
     }
 
     // MARK: People

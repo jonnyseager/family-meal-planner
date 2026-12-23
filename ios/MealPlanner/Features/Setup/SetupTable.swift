@@ -23,6 +23,8 @@ struct SetupTable: View {
     private struct TableDish {
         let dish: Dish
         let diameter: CGFloat
+        /// On the step that asks which meals are eaten together, the one it stands for.
+        var meal: Meal?
     }
 
     private struct TablePlace {
@@ -35,7 +37,10 @@ struct SetupTable: View {
     var body: some View {
         let people = model.draft.people
         let isCrowd = Seating.isCrowd(people.count)
-        FamilyTable(count: people.count, size: size, widestWord: widestWord, isCard: room.isCard, top: top) {
+        FamilyTable(
+            count: people.count, size: size, widestWord: widestWord,
+            spread: room.spread(for: people.count, on: model.step), top: top
+        ) {
             ForEach(dishes) { laid in
                 dish(laid.thing)
                     .onTable(laid.spot, circle: laid.thing.diameter)
@@ -44,7 +49,7 @@ struct SetupTable: View {
                 place(laid.thing, index: people.firstIndex { $0.id == laid.thing.person.id } ?? 0)
                     .onTable(laid.spot, circle: laid.thing.size.rim)
             }
-            if canTapPlaces {
+            if canTapPlaces, model.step == .family {
                 addPlace(size: size, isCrowd: isCrowd)
                     .onTable(
                         Seating.addSeat(for: people.count).map(TableSpot.seat) ?? .underMiddle,
@@ -65,8 +70,42 @@ struct SetupTable: View {
                 lay(.porridge, 116 * room.scale, .at(room.point(18, 160))),
             ]
         }
-        // The dishes of the later steps come with those steps.
-        return showsPeople ? [lay(.bolognese, size.dish, .middle)] : []
+        if model.step == .together {
+            return Meal.allCases.map { meal in
+                let place = room.place(of: meal)
+                return Laid(
+                    id: identity(meal.dish.rawValue),
+                    thing: TableDish(dish: meal.dish, diameter: place.diameter, meal: meal), spot: place.spot
+                )
+            }
+        }
+        if showsPeople { return [lay(middleDish, size.dish, .middle)] }
+        return switch model.step {
+        case .snacks:
+            [
+                lay(.bolognese, 176 * room.scale, .at(room.point(14, 196))),
+                lay(.sandwich, 172 * room.scale, .at(room.point(204, 226))),
+                lay(.porridge, 142 * room.scale, .at(room.point(378, 190))),
+            ]
+        case .shop:
+            [
+                lay(.traybake, 236 * room.scale, .at(room.point(86, 214))),
+                lay(.porridge, 150 * room.scale, .at(room.point(322, 170))),
+            ]
+        // With too many people for their places, only what they sit round.
+        case .budget: [lay(middleDish, size.dish, .middle)]
+        // The check's own dishes come with that step.
+        case .family, .together, .lunch, .confirm: []
+        }
+    }
+
+    /// What everyone sits round.
+    private var middleDish: Dish {
+        switch model.step {
+        case .lunch: .sandwich
+        case .shop, .budget: .traybake
+        case .family, .together, .snacks, .confirm: .bolognese
+        }
     }
 
     /// Above a list. On an iPhone they start under the clock.
@@ -108,15 +147,16 @@ struct SetupTable: View {
         }
     }
 
-    /// Whether this step has everyone round the table, where they fit. A card leaves them room to
-    /// stay for every step but Meals together. A sheet has them only where the step is about them.
+    /// Whether this step has everyone round the table, or in a list when they don't fit there. A card
+    /// leaves them room to stay for every step but Meals together. A sheet has them only where the
+    /// step is about them.
     static func seatsFamily(on step: SetupStep, isPersonOpen: Bool, isCard: Bool) -> Bool {
         isCard ? step != .together : canTapPlaces(on: step, isPersonOpen: isPersonOpen)
     }
 
     /// Elsewhere places are decoration.
     private static func canTapPlaces(on step: SetupStep, isPersonOpen: Bool) -> Bool {
-        step == .family && !isPersonOpen
+        (step == .family || step == .lunch) && !isPersonOpen
     }
 
     private var isPersonOpen: Bool { model.openPersonID != nil }
@@ -124,7 +164,11 @@ struct SetupTable: View {
     private var isPersonOnSheet: Bool { isPersonOpen && !room.isCard }
 
     private var showsPeople: Bool {
-        !isList && Self.seatsFamily(on: model.step, isPersonOpen: isPersonOpen, isCard: room.isCard)
+        guard !isList else { return false }
+        if Self.seatsFamily(on: model.step, isPersonOpen: isPersonOpen, isCard: room.isCard) { return true }
+        // On a sheet the budget has them for company, so without room for them all there are none.
+        return model.step == .budget && !Seating.isCrowd(model.draft.people.count)
+            && FamilyTable.hasRoom(for: widestWord, size: size, across: room.tableWidth)
     }
 
     private var canTapPlaces: Bool {
@@ -144,31 +188,56 @@ struct SetupTable: View {
 
     // MARK: How each is drawn
 
+    /// Every dish is the same kind of view, so that one that is a meal slides on to the next step.
     private func dish(_ dish: TableDish) -> some View {
-        DishPicture(dish: dish.dish, diameter: dish.diameter)
-            .allowsHitTesting(false)
-            .modifier(FadesInPlace())
-    }
-
-    private func place(_ place: TablePlace, index: Int) -> some View {
-        let person = place.person
+        let isChosen = dish.meal.map { model.draft.together[keyPath: $0.isTogether] }
         return Button {
-            model.openPerson(person.id)
+            guard let meal = dish.meal else { return }
+            model.draft.together[keyPath: meal.isTogether].toggle()
+            Haptics.tap()
         } label: {
-            SetupPlace(
-                person: person, index: index, tag: place.isOnlyOne ? nil : .family(person), size: place.size,
-                isBeingNamed: place.isOnlyOne
+            MealPlate(
+                dish: dish.dish, diameter: dish.diameter, name: dish.meal?.name, isChosen: isChosen,
+                lettering: room.lettering
             )
             .contentShape(.rect)
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel(placeDescription(person))
+        .accessibilityLabel(dish.meal?.name ?? "")
+        .accessibilityAddTraits(isChosen == true ? .isSelected : [])
+        .allowsHitTesting(dish.meal != nil)
+        .accessibilityHidden(dish.meal == nil)
+        .frame(width: dish.meal.map { room.place(of: $0).width })
+        .modifier(FadesInPlace())
+    }
+
+    private func place(_ place: TablePlace, index: Int) -> some View {
+        let person = place.person
+        let isOut = model.step == .lunch ? person.lunchAway : nil
+        return Button {
+            guard isOut != nil else { return model.openPerson(person.id) }
+            model.edit(person.id) { $0.lunchAway.toggle() }
+            Haptics.tap()
+        } label: {
+            SetupPlace(
+                person: person, index: index, tag: showsTags && !place.isOnlyOne ? .family(person) : nil,
+                size: place.size, isBeingNamed: place.isOnlyOne, isOut: isOut
+            )
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(isOut == nil ? placeDescription(person) : SetupPlace.name(of: person))
+        .accessibilityValue(isOut == true ? LunchStep.out : "")
+        .accessibilityAddTraits(isOut == true ? .isSelected : [])
         .allowsHitTesting(canTapPlaces)
         .accessibilityHidden(!canTapPlaces)
         // A seat has a width to give it. A point on the table does not.
         .frame(width: place.isOnlyOne ? room.openPlace.width : nil)
         .modifier(FadesInPlace())
     }
+
+    /// Who has which allergy is for the steps that are about it.
+    private var showsTags: Bool { model.step == .family || model.step == .confirm }
 
     private func addPlace(size: SetupPlace.Size, isCrowd: Bool) -> some View {
         Button {
@@ -202,6 +271,47 @@ extension SetupRoom {
     var openPlace: (size: SetupPlace.Size, spot: TableSpot, width: CGFloat) {
         (placeSizes(for: 1, on: .family)[0], .at(point(196.5, 110), staysClear: true), 172 * scale)
     }
+
+    /// A dish to choose, large enough for its name to stay above the plate below it.
+    struct MealPlace {
+        let diameter: CGFloat
+        let spot: TableSpot
+        /// For its name, and to tap. Two are side by side.
+        let width: CGFloat
+    }
+
+    /// Where a meal is on the table. The sheet covers neither the dish nor its name.
+    func place(of meal: Meal) -> MealPlace {
+        let (x, y, diameter): (CGFloat, CGFloat, CGFloat) = switch meal {
+        case .breakfast: (102, 186, 142)
+        case .lunch: (291, 186, 142)
+        case .dinner: (196.5, 424, 206)
+        }
+        let apart: CGFloat = 291 - 102
+        guard isCard else {
+            return MealPlace(
+                diameter: diameter * scale, spot: .at(point(x, y), staysClear: true),
+                width: max(apart / 393 * screen.width - Space.s, diameter * scale)
+            )
+        }
+        // There is no picture of them beside a card. As on an iPhone, but as large as there is room
+        // for in the middle of what the card leaves.
+        let height = shape == .cardBeside ? inside.height : inside.height - 360
+        // On the picture, from Breakfast's ring to Dinner's name.
+        let (top, bottom): (CGFloat, CGFloat) = (110, 569)
+        let scale = min(max(min(tableWidth / 393, (height - 2 * Space.xl) / (bottom - top)), 0.9), 1.5)
+        let centre = CGPoint(
+            x: (x - 196.5) * scale,
+            y: max(height / 2, Space.xl + (bottom - top) / 2 * scale) + (y - (top + bottom) / 2) * scale
+        )
+        return MealPlace(
+            diameter: diameter * scale, spot: .at(centre, staysClear: true),
+            width: max(apart * scale - Space.s, diameter * scale)
+        )
+    }
+
+    /// Of the names on the table.
+    var lettering: SetupPlace.Lettering { placeSizes(for: 1, on: .family)[0].lettering }
 }
 
 /// Comes and goes by fading where it lies. With Reduce Motion it is also moved straight to a new
