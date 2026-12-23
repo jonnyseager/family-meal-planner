@@ -5,7 +5,8 @@ import Foundation
 /// `-signedOut` shows sign-in. `-signedIn none` is an adult with no household, whose one good
 /// invite code is K7M2PQ. `-signedIn offline` can't read the household.
 /// `-signedIn crowd` has just joined one with four adults, one with a long name, and linking
-/// always fails as offline. `-signedIn nolist` has just joined one whose people can't be read.
+/// always fails as offline. `-signedIn nolist` has just joined one whose people can't be read the
+/// first time. `-signedIn reconnects` can't read the household the first time, and then has none.
 /// `-holdCalls` as well holds each sign-in call until the test posts the Darwin notification
 /// `uk.familymealplanner.offline.release`, or for five minutes.
 @MainActor
@@ -29,6 +30,8 @@ actor OfflineHouseholds: HouseholdServicing {
     private let scenario: String?
     private var household: HouseholdSummary?
     private let people: [MemberSummary]
+    /// Whether the read that `nolist` and `reconnects` fail once has been tried.
+    private var hasFailed = false
 
     init(scenario: String?) {
         self.scenario = scenario
@@ -43,6 +46,7 @@ actor OfflineHouseholds: HouseholdServicing {
 
     func current() async throws -> HouseholdSummary? {
         if scenario == "offline" { throw ServiceError.offline }
+        try failFirst(for: "reconnects")
         return household
     }
 
@@ -56,8 +60,14 @@ actor OfflineHouseholds: HouseholdServicing {
     func invite() async throws -> String { "K7M2PQ" }
     func finishSetup(_ draft: SetupDraft) async throws {}
     func members() async throws -> [MemberSummary] {
-        if scenario == "nolist" { throw ServiceError.offline }
+        try failFirst(for: "nolist")
         return people
+    }
+
+    private func failFirst(for failing: String) throws {
+        guard scenario == failing, !hasFailed else { return }
+        hasFailed = true
+        throw ServiceError.offline
     }
 
     func linkMe(to memberID: UUID) async throws {

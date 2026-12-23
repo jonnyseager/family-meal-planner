@@ -56,6 +56,20 @@ extension XCTestCase {
         }
     }
 
+    /// A plate lies under `point`, given on the 393 by 852 screen that the phone's tables are drawn
+    /// at: a rim, clear of food. Accessibility cannot see a dish, so this waits for the point to be
+    /// clearly darker than cloth, which needs the light appearance.
+    @MainActor
+    func assertDish(at point: CGPoint, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let screen = app.frame
+        let scaled = CGPoint(x: point.x * screen.width / 393, y: point.y * screen.height / 852)
+        let deadline = Date.now.addingTimeInterval(5)
+        while Self.brightness(at: scaled) >= 0.6 {
+            guard Date.now < deadline else { return XCTFail("No dish at \(scaled)", file: file, line: line) }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
     /// Brightness, 0 to 1, of the screen at a point. Drawing the picture turns it the right way up.
     @MainActor
     private static func brightness(at point: CGPoint) -> CGFloat {
@@ -148,14 +162,20 @@ extension XCTestCase {
         XCTAssertTrue(element.isHittable, "\(element) cannot be reached")
     }
 
-    /// A screenshot of each screenful, from `top` to `end`, leaving the screen at the bottom.
+    /// Drags down at least once, and until `top` is clear of the status bar.
     @MainActor
-    func capture(_ name: String, app: XCUIApplication, top: XCUIElement, downTo end: XCUIElement) {
-        // Away with the keyboard, then to the top.
+    func scrollToTop(_ app: XCUIApplication, top: XCUIElement) {
         drag(app, up: false)
         for _ in 0..<6 where top.frame.minY < 40 {
             drag(app, up: false)
         }
+    }
+
+    /// A screenshot of each screenful, from `top` to `end`, leaving the screen at the bottom.
+    @MainActor
+    func capture(_ name: String, app: XCUIApplication, top: XCUIElement, downTo end: XCUIElement) {
+        // Away with the keyboard, then to the top.
+        scrollToTop(app, top: top)
         let scroll = app.scrollViews.firstMatch
         for page in 1...8 {
             add(screenshot(named: String(format: "%@-%02d", name, page)))

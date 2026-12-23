@@ -103,6 +103,10 @@ final class HouseholdTests: XCTestCase {
         XCTAssertTrue(app.buttons["Alex"].exists)
         XCTAssertFalse(app.buttons["Mia"].exists, "A child is offered")
         capture("\(name)-which-is-you", app: app, top: question, downTo: notListed)
+        if appearance == .light && UIDevice.current.userInterfaceIdiom == .phone {
+            // The traybake's rim.
+            assertDish(at: CGPoint(x: 146, y: 600), in: app)
+        }
 
         reveal(notListed, in: app)
         notListed.tap()
@@ -190,6 +194,8 @@ final class HouseholdTests: XCTestCase {
             _ = waitUntilStill(question)
         }
 
+        // From the top, so that the error starts out of sight where the list is long.
+        scrollToTop(app, top: question)
         let alex = people[1]
         reveal(alex, in: app)
         alex.tap()
@@ -213,10 +219,36 @@ final class HouseholdTests: XCTestCase {
 
         reveal(again, in: app)
         again.tap()
-        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Sam"].waitForExistence(timeout: 5), "Trying again did not list Sam")
+        XCTAssertTrue(app.buttons["Alex"].exists, "Trying again did not list Alex")
 
+        // Afresh, for the way out that the failed sheet has.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
         reveal(notListed, in: app)
         notListed.tap()
         XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 5))
+    }
+
+    /// Opened offline, then back on line for an adult who is in no household.
+    @MainActor
+    func testReconnectingLight() {
+        let app = launch(["-signedIn", "reconnects"], appearance: .light, contentSize: nil)
+        let message = app.staticTexts["You're offline. Check your connection and try again."]
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        waitForAppearance(.light, beside: app.staticTexts["Meal Planner"])
+        let again = app.buttons["Try again"]
+        reveal(again, in: app)
+        again.tap()
+
+        let question = app.staticTexts["Set up your household"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        _ = waitUntilStill(question)
+        add(screenshot(named: "light-reconnecting"))
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            // The porridge's rim.
+            assertDish(at: CGPoint(x: 241, y: 507), in: app)
+        }
     }
 }

@@ -13,8 +13,8 @@ struct CreateOrJoinView: View {
     var body: some View {
         // One container for all three screens, so that a link is watched for whichever is showing.
         ZStack {
-            // Only once a read has failed. A screen put up as this one leaves would lay its own
-            // table over the next screen's.
+            // Only once a read has failed: a read that worked leaves `isIn` set too, as the
+            // screen goes.
             if model.isNotRead {
                 notLoaded
             } else if model.isJoining {
