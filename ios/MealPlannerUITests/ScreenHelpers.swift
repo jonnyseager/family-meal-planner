@@ -77,17 +77,22 @@ extension XCTestCase {
         return (CGFloat(rgba[0]) + CGFloat(rgba[1]) + CGFloat(rgba[2])) / (3 * 255)
     }
 
-    /// Waits for the keyboard to be up and still. It exists from before it slides in, while it
-    /// is still below the screen.
+    /// Waits for the keyboard to be up, wholly on screen and still. It exists from before it
+    /// slides in, and just after typing iOS can put it away and bring it back, so one that is
+    /// missing is only not there yet.
     @MainActor
     func waitForKeyboard(in app: XCUIApplication) {
         let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "No keyboard is up")
         let deadline = Date.now.addingTimeInterval(20)
-        while keyboard.frame.maxY > app.frame.maxY, Date.now < deadline {
+        var last: CGRect?
+        repeat {
+            // A snapshot, which throws when the keyboard is missing: reading `frame` then fails.
+            let now = try? keyboard.snapshot().frame
+            if let now, now == last, app.frame.contains(now) { return }
+            last = now
             Thread.sleep(forTimeInterval: 0.5)
-        }
-        XCTAssertLessThanOrEqual(waitUntilStill(keyboard).maxY, app.frame.maxY, "The keyboard did not arrive")
+        } while Date.now < deadline
+        XCTFail("The keyboard did not arrive")
     }
 
     /// The element is on screen, clear of the keyboard. By frames: an `ErrorNote` never counts
