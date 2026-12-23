@@ -16,15 +16,16 @@ final class SetupModel {
     static let budgetRange = 10...500
     static let snackRange = 0...3
 
-    /// Every change is saved.
+    /// Every change is saved. It can't be changed while it is being sent, or once it has been.
     var draft: SetupDraft {
         get { storedDraft }
         set {
+            guard !isLocked else { return }
             let new = Self.withoutChildAsMe(newValue)
             if Self.allergyCheck(new) != Self.allergyCheck(storedDraft) { isTicked = false }
             storedDraft = new
-            // Holds allergy data: not after a sign-out has cleared it, nor once it has been sent.
-            if !isSignedOut, !isSaved { new.save(to: defaults) }
+            // Holds allergy data: not after a sign-out has cleared it.
+            if !isSignedOut { new.save(to: defaults) }
         }
     }
     private(set) var step = SetupStep.family
@@ -38,9 +39,12 @@ final class SetupModel {
         }
     }
     private(set) var isSaving = false
-    /// The server has the family, so it is never sent again.
+    /// The server has a family for this household, and not always this one. Nothing more is sent.
     private(set) var isSaved = false
     private(set) var error: String?
+    /// The server had a family before this send, perhaps another adult's, or an earlier one of
+    /// these whose reply was lost. What it holds may not be what was on screen.
+    private(set) var wasAlreadySetUp = false
 
     var canContinue: Bool {
         switch step {
@@ -164,6 +168,7 @@ final class SetupModel {
                     self.error = failure.message
                     return false
                 }
+                wasAlreadySetUp = true
             }
             guard !isSignedOut else { return false }
             isSaved = true

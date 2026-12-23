@@ -108,6 +108,8 @@ final class AppModel {
         phase = signedIn == true && !isLoaded
             ? .loading
             : appPhase(signedIn: signedIn, household: household, joined: joinedThisSession)
+        // Setup is over, however it ended. The draft holds allergy data.
+        if phase == .pickMe || phase == .ready { SetupDraft.clear(from: defaults) }
         dropUnneededCode()
     }
 

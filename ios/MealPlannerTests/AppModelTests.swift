@@ -249,6 +249,50 @@ struct AppModelTests {
         #expect(!app.showsAlreadyInHousehold)
     }
 
+    // MARK: The setup draft
+
+    /// Saved before the app starts, as one left over from an earlier run would be.
+    private func leftOverDraft() {
+        SetupDraft(people: [DraftPerson(name: "Sam", allergies: [.nuts])]).save(to: defaults)
+    }
+
+    @Test func aDraftIsGoneOnceTheAppIsReady() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        #expect(SetupDraft.load(from: defaults) == nil)
+    }
+
+    @Test func aDraftIsGoneOnceAnAdultIsAskedWhoTheyAre() async {
+        leftOverDraft()
+        app.joinedThisSession = true
+        await startSignedIn(summary(memberCount: 3), phase: .pickMe)
+        #expect(SetupDraft.load(from: defaults) == nil)
+    }
+
+    @Test func aDraftIsGoneWhenSetupIsLeftForReady() async {
+        await startSignedIn(summary(memberCount: 0), phase: .setup)
+        leftOverDraft()
+        await households.set(household: summary(memberCount: 3))
+        await app.refresh()
+        #expect(app.phase == .ready)
+        #expect(SetupDraft.load(from: defaults) == nil)
+    }
+
+    @Test func aDraftStaysWhileSetupIsStillToDo() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 0), phase: .setup)
+        #expect(SetupDraft.load(from: defaults) != nil)
+    }
+
+    @Test func aDraftStaysWhileTheHouseholdCannotBeRead() async {
+        leftOverDraft()
+        await households.fail(current: ServiceError.offline)
+        start(signedIn: true)
+        await eventually { app.loadError != nil }
+        #expect(app.phase == .loading)
+        #expect(SetupDraft.load(from: defaults) != nil)
+    }
+
     // MARK: Create or join
 
     private func needsHousehold() async -> CreateOrJoinModel {
@@ -675,6 +719,7 @@ actor FakeHouseholds: HouseholdServicing {
     func current() async throws -> HouseholdSummary? {
         calls.append(.current)
         if holding {
+            giveUpLater()
             return try await withCheckedContinuation { currents.append($0) }.get()
         }
         if let currentFailure { throw currentFailure }
@@ -695,9 +740,30 @@ actor FakeHouseholds: HouseholdServicing {
     func linkMe(to memberID: UUID) async throws { try await record(.linkMe(memberID)) }
     func leave() async throws {}
 
+    /// Nothing is held for ever. A broken guard can leave a call that no test will answer, and a
+    /// time limit alone does not end that: a held call does not hear that it has been cancelled.
+    private func giveUpLater() {
+        Task {
+            try? await Task.sleep(for: .seconds(20))
+            abandon()
+        }
+    }
+
+    private func abandon() {
+        let reads = currents.indices.filter { currents[$0] != nil }
+        guard !heldActions.isEmpty || !reads.isEmpty else { return }
+        Issue.record("A call was held and never answered")
+        holding = false
+        release()
+        for index in reads { resolveCurrent(index, with: .failure(CancellationError())) }
+    }
+
     private func record(_ call: Call) async throws {
         calls.append(call)
-        if holding { await withCheckedContinuation { heldActions.append($0) } }
+        if holding {
+            giveUpLater()
+            await withCheckedContinuation { heldActions.append($0) }
+        }
         if let actionFailure { throw actionFailure }
     }
 }

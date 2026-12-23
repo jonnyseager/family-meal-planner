@@ -2,6 +2,8 @@ import Foundation
 import Testing
 @testable import MealPlanner
 
+// The time limit is there so that a broken guard fails a test instead of hanging the run.
+@Suite(.timeLimit(.minutes(1)))
 @MainActor
 final class SetupModelTests {
     private let auth = FakeSessions()
@@ -491,6 +493,7 @@ final class SetupModelTests {
         #expect(sent.meIndex == 2)
         #expect(sent == shown)
         #expect(model.isSaved)
+        #expect(!model.wasAlreadySetUp)
         #expect(!model.isSaving)
         #expect(model.error == nil)
         #expect(saved == nil)
@@ -517,6 +520,7 @@ final class SetupModelTests {
         await serverHasTheFamily()
         #expect(await model.finish())
         #expect(model.isSaved)
+        #expect(model.wasAlreadySetUp)
         #expect(model.error == nil)
         #expect(saved == nil)
         #expect(app.phase == .ready)
@@ -535,8 +539,25 @@ final class SetupModelTests {
         await households.fail(action: ServiceError.alreadySetUp)
         await serverHasTheFamily()
         #expect(await model.finish())
+        #expect(model.wasAlreadySetUp)
         #expect(model.error == nil)
         #expect(saved == nil)
+    }
+
+    // The server may hold the version from before the allergy was added.
+    @Test func anAllergyAddedAfterALostReplyIsNotPassedOffAsSaved() async throws {
+        let model = await readyToFinish()
+        await households.fail(action: ServiceError.offline)
+        #expect(await model.finish() == false)
+        #expect(!model.wasAlreadySetUp)
+        model.draft.people[0].allergies = [.nuts]
+        model.allConfirmed = true
+        await households.fail(action: ServiceError.alreadySetUp)
+        await serverHasTheFamily()
+        #expect(await model.finish())
+        #expect(model.wasAlreadySetUp)
+        let sent = await households.sent
+        #expect(sent.map { $0.people[0].allergies } == [[], [.nuts]])
     }
 
     @Test func anErrorIsClearedWhenATryBegins() async {
@@ -663,6 +684,7 @@ final class SetupModelTests {
         #expect(await finish.value == false)
         #expect(apart.error == nil)
         #expect(!apart.isSaved)
+        #expect(!apart.wasAlreadySetUp)
         #expect(!apart.isSaving)
         #expect(SetupDraft.load(from: ownDefaults) == kept)
         #expect(saved == nil)
@@ -683,6 +705,24 @@ final class SetupModelTests {
     }
 
     // MARK: 9. Nothing changes once it is on its way
+
+    @Test func theDraftCannotBeWrittenToWhileItIsBeingSent() async {
+        let model = await readyToFinish()
+        let before = model.draft
+        await households.fail(action: ServiceError.offline)
+        await households.hold()
+        let finish = Task { await model.finish() }
+        await eventually { await households.sent.count == 1 }
+        model.draft.people[0].allergies = [.nuts]
+        await households.release()
+        #expect(await finish.value == false)
+        #expect(model.draft == before)
+        #expect(model.allConfirmed)
+        #expect(saved == before)
+        // Once the try is over it can be changed again.
+        model.draft.people[0].allergies = [.nuts]
+        #expect(saved == model.draft)
+    }
 
     private func tryToChangePeople(_ model: SetupModel) {
         let (first, second) = (model.draft.people[0].id, model.draft.people[1].id)
