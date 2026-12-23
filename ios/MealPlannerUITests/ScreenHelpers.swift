@@ -159,7 +159,8 @@ extension XCTestCase {
         XCTAssertTrue(screen.contains(frame), "\(element) is not on screen")
         XCTAssertLessThanOrEqual(frame.maxY, bottom, "\(element) is behind the keyboard")
         if hadKeyboard {
-            XCTAssertTrue(keyboard.exists && keyboard.frame.maxY <= screen.maxY, "The keyboard went")
+            let keys = keyboard.exists ? (try? keyboard.snapshot().frame) : nil
+            XCTAssertTrue(keys.map { $0.maxY <= screen.maxY } ?? false, "The keyboard went")
         }
     }
 
@@ -169,11 +170,12 @@ extension XCTestCase {
     @MainActor
     private func keyboardTop(in app: XCUIApplication) -> CGFloat? {
         // Snapshots, which throw when the thing is missing: a keyboard can go at any moment, and
-        // reading `frame` then fails.
-        guard let keys = try? app.keyboards.firstMatch.snapshot().frame else { return nil }
+        // reading `frame` then fails. Each is asked first whether it is there, as a snapshot of
+        // something that is not takes two seconds to say so.
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists, let keys = try? keyboard.snapshot().frame else { return nil }
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         var top = keys.minY - (isPad ? 55 : 0)
-        // Asked first whether it is there: a snapshot of a bar that is not takes two seconds to say so.
         let bar = app.otherElements["SystemInputAssistantView"].firstMatch
         if bar.exists, let frame = try? bar.snapshot().frame, frame.height > 0 { top = min(top, frame.minY) }
         return isPad ? top : top - 17
