@@ -6,6 +6,10 @@ extension Font {
     static let largeTitleRubik = Font.custom("Rubik", size: 32, relativeTo: .largeTitle).weight(.semibold)
     /// A screen's title in a wide window.
     static let wideTitleRubik = Font.custom("Rubik", size: 40, relativeTo: .largeTitle).weight(.semibold)
+    /// The first title of family setup, on a sheet. On a card it is `largeTitleRubik`.
+    static let setupTitleRubik = Font.custom("Rubik", size: 30, relativeTo: .largeTitle).weight(.semibold)
+    /// A question in family setup.
+    static let questionRubik = Font.custom("Rubik", size: 27, relativeTo: .title).weight(.semibold)
     static let titleRubik = Font.custom("Rubik", size: 19, relativeTo: .title3).weight(.medium)
     static let headlineRubik = Font.custom("Rubik", size: 15, relativeTo: .subheadline).weight(.medium)
     static let figure = Font.custom("Rubik", size: 17, relativeTo: .headline).weight(.semibold)
@@ -17,4 +21,6 @@ extension Font {
     static let calloutText = Font.system(.callout, weight: .medium).scaled(by: 13.0 / 16.0)
     /// 12 semibold.
     static let captionText = Font.system(.caption, weight: .semibold)
+    /// 16 semibold: a caption in a wide window.
+    static let wideCaptionText = Font.system(.callout, weight: .semibold)
 }

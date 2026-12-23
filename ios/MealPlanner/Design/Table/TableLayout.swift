@@ -12,8 +12,9 @@ struct Plate: Equatable {
 }
 
 /// Which arrangement a screen wants. `codeResting` is either code screen with the keyboard away.
+/// `setup` has none: family setup's dishes are laid with its people, and scroll with them.
 enum TableScene {
-    case loading, signIn, emailCode, join, codeResting, start, who
+    case loading, signIn, emailCode, join, codeResting, start, who, setup
 }
 
 /// Where the plates lie, for any screen size.
@@ -25,7 +26,7 @@ enum TableLayout {
 
     /// The plates in the order they are drawn. One whose circle touches `words` is left out.
     static func plates(for scene: TableScene, in size: CGSize, clearOf words: CGRect?) -> [Plate] {
-        guard scene != .loading else { return [] }
+        guard scene != .loading, scene != .setup else { return [] }
         let (drawn, plates) = arrangement(for: scene, in: size)
         let x = size.width / drawn.width
         let y = size.height / drawn.height
@@ -57,7 +58,7 @@ enum TableLayout {
 
     private static func phone(_ scene: TableScene) -> [Plate] {
         switch scene {
-        case .loading:
+        case .loading, .setup:
             []
         case .signIn:
             [

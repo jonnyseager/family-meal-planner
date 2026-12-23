@@ -1,0 +1,132 @@
+import SwiftUI
+
+/// Places two things: the table, then the sheet. One layout for every window, so that a window
+/// changing shape moves them and rebuilds neither.
+struct SetupLayout: Layout {
+    /// The sheet at the bottom of a narrow window, or a card beside or under the table in a wide one.
+    enum Shape { case sheet, cardBeside, cardUnder }
+
+    static func shape(for size: CGSize) -> Shape {
+        guard TableLayout.isCard(width: size.width) else { return .sheet }
+        return size.width > size.height ? .cardBeside : .cardUnder
+    }
+
+    /// What the sheet leaves, never less than `minimum` or more than `drawn`.
+    static func tableHeight(available: CGFloat, drawn: CGFloat, minimum: CGFloat, sheet: CGFloat) -> CGFloat {
+        max(minimum, min(drawn, available - sheet))
+    }
+
+    /// What a card beside the table takes of the window's width.
+    static let besideWidth: CGFloat = 446 + 40
+
+    let room: SetupRoom
+    /// Where the sheet's top is drawn, inside the safe area.
+    let drawn: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: room.inside.width, height: frames(subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = frames(subviews)
+        for (subview, frame) in zip(subviews, [frames.table, frames.sheet]) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func frames(_ subviews: Subviews) -> (table: CGRect, sheet: CGRect, height: CGFloat) {
+        let (table, sheet) = (subviews[0], subviews[1])
+        let window = room.inside
+        func least(width: CGFloat) -> CGFloat {
+            table.sizeThatFits(ProposedViewSize(width: width, height: 0)).height
+        }
+        func words(width: CGFloat) -> CGFloat {
+            sheet.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+
+        switch room.shape {
+        case .sheet:
+            let words = words(width: window.width)
+            let top = Self.tableHeight(
+                available: window.height, drawn: drawn, minimum: least(width: window.width), sheet: words
+            )
+            // To the bottom, so that its button is at the foot.
+            let height = max(words, window.height - top)
+            return (
+                CGRect(x: 0, y: 0, width: window.width, height: top),
+                CGRect(x: 0, y: top, width: window.width, height: height),
+                top + height
+            )
+        case .cardBeside:
+            let width = room.tableWidth
+            let card = Self.besideWidth - 40
+            let words = words(width: card)
+            // In the middle of the window, however far a big family goes on below it.
+            let top = max((window.height - words) / 2, Space.xl)
+            let height = max(least(width: width), window.height)
+            return (
+                CGRect(x: 0, y: 0, width: width, height: height),
+                CGRect(x: width, y: top, width: card, height: words),
+                max(height, top + words + Space.xl)
+            )
+        case .cardUnder:
+            let card = min(560, window.width - 2 * Space.xl)
+            let words = words(width: card)
+            // From the bottom of the window, part of which is the home indicator's.
+            let under = max(60 - room.safeArea.bottom, 0)
+            let top = Self.tableHeight(
+                available: window.height - under, drawn: .infinity, minimum: least(width: window.width), sheet: words
+            )
+            return (
+                CGRect(x: 0, y: 0, width: window.width, height: top),
+                CGRect(x: (window.width - card) / 2, y: top, width: card, height: words),
+                top + words + under
+            )
+        }
+    }
+}
+
+/// The window setup is in, as it is with no keyboard up, and what fits there.
+struct SetupRoom: Equatable {
+    /// Inside the safe area.
+    var inside: CGSize
+    var safeArea: EdgeInsets
+
+    /// The whole window.
+    var screen: CGSize {
+        CGSize(
+            width: inside.width + safeArea.leading + safeArea.trailing,
+            height: inside.height + safeArea.top + safeArea.bottom
+        )
+    }
+
+    var shape: SetupLayout.Shape { SetupLayout.shape(for: screen) }
+    var isCard: Bool { shape != .sheet }
+
+    var tableWidth: CGFloat {
+        shape == .cardBeside ? max(inside.width - SetupLayout.besideWidth, 0) : inside.width
+    }
+
+    /// A height on the picture of an iPhone, 852 tall, measured on this one from its safe area.
+    func height(drawnAt y: CGFloat) -> CGFloat {
+        y * screen.height / 852 - safeArea.top
+    }
+
+    /// How much larger or smaller than the picture's dishes are drawn on an iPhone.
+    var scale: CGFloat { min(screen.width / 393, screen.height / 852) }
+
+    /// A point on the picture of an iPhone, for `TableSpot.at`.
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(x: (x / 393 - 0.5) * screen.width, y: height(drawnAt: y))
+    }
+
+    /// A family's places. Smaller on a short screen, and for more than four, who need three rows.
+    func placeSize(for count: Int) -> SetupPlace.Size {
+        // A card can leave a table as narrow as a phone's.
+        if isCard, tableWidth >= 500 { return .card }
+        return Seating.isCrowd(count) || screen.height < 700 ? .small : .phone
+    }
+}

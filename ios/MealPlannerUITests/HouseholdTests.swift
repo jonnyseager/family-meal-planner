@@ -62,7 +62,7 @@ final class HouseholdTests: XCTestCase {
         let start = app.buttons["Start a new household"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
-        XCTAssertTrue(app.staticTexts["Setup"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Let's set up your family"].waitForExistence(timeout: 5))
     }
 
     @MainActor

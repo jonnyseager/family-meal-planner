@@ -39,9 +39,6 @@ struct PlaceSetting: View {
     var isBeside = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// The plate's rim, drawn outside the coloured circle.
-    private static let ring: CGFloat = 7
-
     var body: some View {
         if typeSize.isAccessibilitySize || isBeside {
             // The first of the two that fits, so that a name goes under rather than break a word.
@@ -67,7 +64,7 @@ struct PlaceSetting: View {
             }
         } else {
             // 16 below the coloured circle.
-            VStack(spacing: Space.l - Self.ring) {
+            VStack(spacing: Space.l - PlateDisc.ring) {
                 setting(diameter: diameter)
                 label(name)
                     .multilineTextAlignment(.center)
@@ -87,27 +84,7 @@ struct PlaceSetting: View {
     }
 
     private func setting(diameter: CGFloat) -> some View {
-        let colour = PersonChip.colourIndex(for: index)
-        return Circle()
-            .fill(Palette.people[colour])
-            .frame(width: diameter, height: diameter)
-            .overlay {
-                if isBusy {
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(Palette.onPerson(colour))
-                } else {
-                    Text(name.prefix(1).uppercased())
-                        .font(.custom("Rubik", fixedSize: diameter * 0.44).weight(.semibold))
-                        .foregroundStyle(Palette.onPerson(colour))
-                }
-            }
-            .padding(Self.ring)
-            .background {
-                Circle()
-                    .fill(Palette.plateRing)
-                    .tableShadow()
-            }
+        PlateDisc(name: name, index: index, diameter: diameter, isBusy: isBusy)
     }
 
     private func label(_ text: String) -> some View {

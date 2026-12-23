@@ -8,7 +8,6 @@ struct TableScreen<Content: View>: View {
     /// The room there is with no keyboard up, and the home indicator below it.
     @State private var screenHeight: CGFloat = 0
     @State private var homeIndicator: CGFloat = 0
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// `error` is what the content's `ErrorNote` says, so that a new one is scrolled into view.
@@ -42,9 +41,6 @@ struct TableScreen<Content: View>: View {
     }
 
     private func sheet(isCard: Bool, keyboardIsUp: Bool) -> some View {
-        let isDark = colorScheme == .dark
-        let top = isCard ? Radius.panel : Radius.sheet
-        let bottom = isCard ? Radius.panel : 0
         // The home indicator is room enough, when there is one and no keyboard over it.
         let sheetBottom: CGFloat = homeIndicator > 0 && !keyboardIsUp ? 0 : 20
         return VStack(alignment: .leading, spacing: Space.l) {
@@ -56,7 +52,33 @@ struct TableScreen<Content: View>: View {
         .padding(.top, isCard ? 36 : Space.xl)
         .padding(.bottom, isCard ? Space.xxl : sheetBottom)
         .frame(maxWidth: isCard ? 460 : .infinity)
-        .background {
+        .tableSheet(isCard: isCard)
+    }
+}
+
+extension View {
+    /// The sheet, or the card, that this is written on.
+    func tableSheet(isCard: Bool) -> some View {
+        modifier(TableSheet(isCard: isCard))
+    }
+
+    /// How a welcome screen's scroll view behaves: what scrolls is cut off under the clock but not
+    /// above the home indicator, and a new `error`, said by an `ErrorNote`, is scrolled into view.
+    /// `startsUnderClock` is for dishes that lie there until the screen is scrolled.
+    func tableScrolling(to error: String?, startsUnderClock: Bool = false) -> some View {
+        modifier(TableScrolling(error: error, startsUnderClock: startsUnderClock))
+    }
+}
+
+private struct TableSheet: ViewModifier {
+    let isCard: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let isDark = colorScheme == .dark
+        let top = isCard ? Radius.panel : Radius.sheet
+        let bottom = isCard ? Radius.panel : 0
+        content.background {
             UnevenRoundedRectangle(
                 topLeadingRadius: top,
                 bottomLeadingRadius: bottom,
@@ -75,22 +97,29 @@ struct TableScreen<Content: View>: View {
     }
 }
 
-extension View {
-    /// How a welcome screen's scroll view behaves: what scrolls is cut off under the clock but not
-    /// above the home indicator, and a new `error`, said by an `ErrorNote`, is scrolled into view.
-    func tableScrolling(to error: String?) -> some View {
-        modifier(TableScrolling(error: error))
-    }
-}
-
 private struct TableScrolling: ViewModifier {
     let error: String?
+    let startsUnderClock: Bool
+    /// How much is left of what lay under the clock, 1 to 0. Gone before any words get there.
+    @State private var underClock: CGFloat = 1
 
     func body(content: Content) -> some View {
         ScrollViewReader { scroller in
             content
                 .scrollClipDisabled()
-                .mask { Rectangle().padding(.bottom, -500) }
+                .onScrollGeometryChange(for: CGFloat.self) { scroll in
+                    min(max(1 - (scroll.contentOffset.y + scroll.contentInsets.top) / 40, 0), 1)
+                } action: { underClock = $1 }
+                .mask {
+                    Rectangle()
+                        .padding(.bottom, -500)
+                        .overlay(alignment: .top) {
+                            Rectangle()
+                                .frame(height: 200)
+                                .offset(y: -200)
+                                .opacity(startsUnderClock ? underClock : 0)
+                        }
+                }
                 .onChange(of: error, initial: true) {
                     guard error != nil else { return }
                     // After the layout that puts the note there.

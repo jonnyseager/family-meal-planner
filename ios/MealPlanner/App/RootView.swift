@@ -27,7 +27,7 @@ struct RootView: View {
     var body: some View {
         ZStack {
             // One table behind all of these, so that its dishes can move from screen to screen.
-            if [.loading, .signedOut, .needsHousehold, .pickMe].contains(app.phase) {
+            if [.loading, .signedOut, .needsHousehold, .setup, .pickMe].contains(app.phase) {
                 TableBackdrop(table: table)
             }
             phaseScreen
@@ -94,7 +94,7 @@ struct RootView: View {
             case .needsHousehold:
                 CreateOrJoinView(app: app)
             case .setup:
-                placeholder("Setup")
+                SetupFlowView(app: app)
             case .pickMe:
                 WhichIsYouView(app: app)
             case .ready:
