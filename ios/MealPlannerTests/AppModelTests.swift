@@ -6,12 +6,12 @@ import Testing
 struct AppModelTests {
     private let auth = FakeSessions()
     private let households = FakeHouseholds()
+    private let suite = "AppModelTests-\(UUID())"
     private let defaults: UserDefaults
     private let app: AppModel
     private let link = URL(string: "mealplanner://join/k7m2pq")!
 
     init() {
-        let suite = "AppModelTests-\(UUID())"
         defaults = UserDefaults(suiteName: suite)!
         app = AppModel(auth: auth, households: households, defaults: defaults)
     }
@@ -260,6 +260,7 @@ struct AppModelTests {
         leftOverDraft()
         await startSignedIn(summary(memberCount: 3), phase: .ready)
         #expect(SetupDraft.load(from: defaults) == nil)
+        #expect(app.setupNotice == .alreadySetUp)
     }
 
     @Test func aDraftIsGoneOnceAnAdultIsAskedWhoTheyAre() async {
@@ -267,6 +268,7 @@ struct AppModelTests {
         app.joinedThisSession = true
         await startSignedIn(summary(memberCount: 3), phase: .pickMe)
         #expect(SetupDraft.load(from: defaults) == nil)
+        #expect(app.setupNotice == .alreadySetUp)
     }
 
     @Test func aDraftIsGoneWhenSetupIsLeftForReady() async {
@@ -276,12 +278,14 @@ struct AppModelTests {
         await app.refresh()
         #expect(app.phase == .ready)
         #expect(SetupDraft.load(from: defaults) == nil)
+        #expect(app.setupNotice == .alreadySetUp)
     }
 
     @Test func aDraftStaysWhileSetupIsStillToDo() async {
         leftOverDraft()
         await startSignedIn(summary(memberCount: 0), phase: .setup)
         #expect(SetupDraft.load(from: defaults) != nil)
+        #expect(app.setupNotice == nil)
     }
 
     @Test func aDraftStaysWhileTheHouseholdCannotBeRead() async {
@@ -291,6 +295,160 @@ struct AppModelTests {
         await eventually { app.loadError != nil }
         #expect(app.phase == .loading)
         #expect(SetupDraft.load(from: defaults) != nil)
+        #expect(app.setupNotice == nil)
+    }
+
+    // MARK: Notices
+
+    /// The app as the next launch finds it.
+    private func relaunched() -> AppModel {
+        AppModel(auth: FakeSessions(), households: households, defaults: defaults)
+    }
+
+    @Test func anUnsentDraftIsNeverDroppedInSilence() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        #expect(app.setupNotice == .alreadySetUp)
+        #expect(app.visibleSetupNotice == .alreadySetUp)
+        #expect(SetupDraft.load(from: defaults) == nil)
+    }
+
+    // A draft an update can no longer read still held somebody's answers.
+    @Test func aDraftThatCannotBeReadIsNotDroppedInSilenceEither() async {
+        defaults.set(Data("old".utf8), forKey: "setupDraft.v1")
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        #expect(app.setupNotice == .alreadySetUp)
+        #expect(!SetupDraft.isSaved(in: defaults))
+    }
+
+    @Test func theNoticeOutlivesTheApp() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        let auth = FakeSessions()
+        let second = AppModel(auth: auth, households: households, defaults: defaults)
+        #expect(second.setupNotice == .alreadySetUp)
+        // Not until there is a screen for it to be said over.
+        #expect(second.visibleSetupNotice == nil)
+        Task { await second.start() }
+        auth.send(true)
+        await eventually { second.phase == .ready }
+        #expect(second.visibleSetupNotice == .alreadySetUp)
+    }
+
+    @Test func theNoticeIsSaidOnce() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        app.dismissSetupNotice()
+        #expect(app.setupNotice == nil)
+        #expect(app.visibleSetupNotice == nil)
+        #expect(relaunched().setupNotice == nil)
+        await app.refresh()
+        #expect(app.setupNotice == nil)
+    }
+
+    @Test func anAdultWhoMustPickFirstIsToldAfterwards() async {
+        leftOverDraft()
+        app.joinedThisSession = true
+        await startSignedIn(summary(memberCount: 3), phase: .pickMe)
+        #expect(app.setupNotice == .alreadySetUp)
+        #expect(app.visibleSetupNotice == nil)
+        app.joinedThisSession = false
+        #expect(app.phase == .ready)
+        #expect(app.visibleSetupNotice == .alreadySetUp)
+    }
+
+    @Test func signingOutPartWayIsSaid() async {
+        await startSignedIn(summary(memberCount: 0), phase: .setup)
+        leftOverDraft()
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        #expect(app.setupNotice == .signedOut)
+        #expect(app.visibleSetupNotice == .signedOut)
+        #expect(SetupDraft.load(from: defaults) == nil)
+    }
+
+    @Test func launchingSignedOutWithADraftIsSaid() async {
+        leftOverDraft()
+        start(signedIn: false)
+        await eventually { app.phase == .signedOut }
+        #expect(app.setupNotice == .signedOut)
+        #expect(app.visibleSetupNotice == .signedOut)
+        #expect(SetupDraft.load(from: defaults) == nil)
+        #expect(relaunched().setupNotice == .signedOut)
+    }
+
+    @Test func signingOutBeforeOKChangesTheNotice() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        #expect(app.setupNotice == .alreadySetUp)
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        #expect(app.setupNotice == .signedOut)
+        #expect(app.visibleSetupNotice == .signedOut)
+    }
+
+    @Test func signingOutWithNothingUnsentSaysNothing() async {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        #expect(app.setupNotice == nil)
+    }
+
+    @Test func theOtherAlertGoesFirst() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        app.handle(url: link)
+        #expect(app.showsAlreadyInHousehold)
+        #expect(app.visibleSetupNotice == nil)
+        app.showsAlreadyInHousehold = false
+        #expect(app.visibleSetupNotice == .alreadySetUp)
+    }
+
+    @Test func theStoredNoticeHoldsNoAllergy() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        let stored = defaults.persistentDomain(forName: suite) ?? [:]
+        #expect(Array(stored.keys) == ["setupNotice.v1"])
+        #expect(stored["setupNotice.v1"] as? String == "alreadySetUp")
+    }
+
+    @Test func anUnknownStoredNoticeCountsAsNone() {
+        defaults.set("somethingElse", forKey: "setupNotice.v1")
+        #expect(relaunched().setupNotice == nil)
+    }
+
+    // The words are the design's, exactly.
+    @Test func theNoticesSayWhatTheDesignSays() {
+        #expect(SetupNotice.alreadySetUp.title == "Your family was already set up")
+        #expect(SetupNotice.alreadySetUp.message
+            == "We kept those answers, not the ones you just gave. Check everyone's allergies.")
+        #expect(SetupNotice.signedOut.title == "You were signed out")
+        #expect(SetupNotice.signedOut.message == "We cleared the answers you'd given, to keep them private. "
+            + "Sign in again, then check everyone's allergies.")
+    }
+
+    // MARK: The offline households
+
+    @Test(arguments: ["setup", "setupfails", "setupexists", "family"])
+    func theOfflineHouseholdsForSetup(scenario: String) async throws {
+        let households = OfflineHouseholds(scenario: scenario)
+        let before = try #require(try await households.current())
+        #expect((before.memberCount == 0) == (scenario != "family"))
+        let draft = SetupDraft(people: [DraftPerson(name: "Sam", isMe: true), DraftPerson(name: "Leo", age: .y)])
+
+        if scenario == "setupfails" {
+            await #expect(throws: ServiceError.offline) { try await households.finishSetup(draft) }
+            #expect(try await households.current() == before)
+        }
+        if scenario == "setupexists" {
+            await #expect(throws: ServiceError.alreadySetUp) { try await households.finishSetup(draft) }
+            #expect(try #require(try await households.current()).memberCount > 0)
+        } else {
+            try await households.finishSetup(draft)
+            let after = try #require(try await households.current())
+            #expect(after.memberCount == 2)
+            #expect(after.myMemberID != nil)
+        }
     }
 
     // MARK: Create or join

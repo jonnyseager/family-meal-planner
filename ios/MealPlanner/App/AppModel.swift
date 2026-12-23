@@ -21,7 +21,18 @@ final class AppModel {
 
     let auth: AuthServicing
     let households: HouseholdServicing
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
+    private static let noticeKey = "setupNotice.v1"
+    /// Owed until OK is tapped, so it is kept on the phone.
+    private(set) var setupNotice: SetupNotice? {
+        didSet {
+            if let setupNotice {
+                defaults.set(setupNotice.rawValue, forKey: Self.noticeKey)
+            } else {
+                defaults.removeObject(forKey: Self.noticeKey)
+            }
+        }
+    }
 
     private var signedIn: Bool?
     private var household: HouseholdSummary?
@@ -35,6 +46,28 @@ final class AppModel {
         self.auth = auth
         self.households = households
         self.defaults = defaults
+        setupNotice = defaults.string(forKey: Self.noticeKey).flatMap(SetupNotice.init)
+    }
+
+    /// The notice to say now. Each belongs over one screen, and waits for the other alert.
+    var visibleSetupNotice: SetupNotice? {
+        guard !showsAlreadyInHousehold else { return nil }
+        return switch setupNotice {
+        case .alreadySetUp where phase == .ready: .alreadySetUp
+        case .signedOut where phase == .signedOut: .signedOut
+        default: nil
+        }
+    }
+
+    func dismissSetupNotice() {
+        setupNotice = nil
+    }
+
+    /// The server took the draft, so nothing unsent is lost. A refresh that saw the new family
+    /// before the reply arrived will have owed a notice, which is withdrawn.
+    func setupWasSaved() {
+        SetupDraft.clear(from: defaults)
+        setupNotice = nil
     }
 
     /// Runs for as long as the app does.
@@ -97,7 +130,8 @@ final class AppModel {
             showsAlreadyInHousehold = false
         }
         // Holds allergy data, so it goes even when the session ended while the app was closed.
-        SetupDraft.clear(from: defaults)
+        // A family already set up is still news to someone who had not tapped OK.
+        if SetupDraft.isSaved(in: defaults) || setupNotice == .alreadySetUp { dropDraft(owing: .signedOut) }
         signedIn = false
         joinedThisSession = false
         updatePhase()
@@ -108,9 +142,16 @@ final class AppModel {
         phase = signedIn == true && !isLoaded
             ? .loading
             : appPhase(signedIn: signedIn, household: household, joined: joinedThisSession)
-        // Setup is over, however it ended. The draft holds allergy data.
-        if phase == .pickMe || phase == .ready { SetupDraft.clear(from: defaults) }
+        // Setup is over, and not by this draft being sent. It holds allergy data.
+        if phase == .pickMe || phase == .ready, SetupDraft.isSaved(in: defaults) { dropDraft(owing: .alreadySetUp) }
         dropUnneededCode()
+    }
+
+    /// The one way unsent answers are thrown away. The notice is stored first, so that closing
+    /// the app in between cannot lose it.
+    private func dropDraft(owing notice: SetupNotice) {
+        setupNotice = notice
+        SetupDraft.clear(from: defaults)
     }
 
     /// A code waiting for someone who turns out to be in a household is said to be no use, once.

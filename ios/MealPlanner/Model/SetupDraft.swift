@@ -11,7 +11,7 @@ struct DraftPerson: Identifiable, Codable, Equatable, Sendable {
     var snacks = 1
     var isMe = false
 
-    fileprivate var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
 /// Which meals the household eats together.
@@ -76,6 +76,11 @@ extension SetupDraft {
     static func load(from defaults: UserDefaults = .standard) -> SetupDraft? {
         guard let data = defaults.data(forKey: storageKey) else { return nil }
         return try? JSONDecoder().decode(SetupDraft.self, from: data)
+    }
+
+    /// Whether anything is stored, even if it can no longer be read.
+    static func isSaved(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: storageKey) != nil
     }
 
     static func clear(from defaults: UserDefaults = .standard) {

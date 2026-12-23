@@ -31,6 +31,8 @@ final class SetupModel {
     private(set) var step = SetupStep.family
     /// Whose details are open on the family step.
     private(set) var openPersonID: DraftPerson.ID?
+    /// No draft was saved, and Done has not been tapped yet.
+    private(set) var isStarting: Bool
     /// "I've checked everyone's allergies". It can only be ticked on the screen that shows them.
     var allConfirmed: Bool {
         get { isTicked }
@@ -42,44 +44,43 @@ final class SetupModel {
     /// The server has a family for this household, and not always this one. Nothing more is sent.
     private(set) var isSaved = false
     private(set) var error: String?
-    /// The server had a family before this send, perhaps another adult's, or an earlier one of
-    /// these whose reply was lost. What it holds may not be what was on screen.
-    private(set) var wasAlreadySetUp = false
 
     var canContinue: Bool {
         switch step {
         case .family: draft.canLeaveFamilyStep
         case .shop: draft.shop != nil
         case .budget: draft.budget.map(Self.budgetRange.contains) ?? false
-        case .confirm: allConfirmed
+        case .confirm: allConfirmed && draft.canLeaveFamilyStep
         case .together, .lunch, .snacks: true
         }
     }
 
     var continueHint: String? {
-        let isSomeoneUnnamed = draft.people.contains {
-            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
+        let isSomeoneUnnamed = draft.people.contains(where: \.trimmedName.isEmpty)
         return step == .family && isSomeoneUnnamed ? "Everyone needs a name." : nil
     }
 
     private var storedDraft: SetupDraft
     private var isTicked = false
+    /// The open person was opened from the allergy check, so closing them goes back to it.
+    private var returnsToCheck = false
 
     private let app: AppModel
-    private let defaults: UserDefaults
+    private var defaults: UserDefaults { app.defaults }
     private let signOutCount: Int
     /// The family this model holds belongs to a session that has ended.
     private var isSignedOut: Bool { app.signOutCount != signOutCount }
-    private var isLocked: Bool { isSaving || isSaved }
+    /// Nothing can be changed while the family is being saved, or after.
+    var isLocked: Bool { isSaving || isSaved }
 
-    init(app: AppModel, defaults: UserDefaults = .standard) {
+    init(app: AppModel) {
         self.app = app
-        self.defaults = defaults
         signOutCount = app.signOutCount
-        if let saved = SetupDraft.load(from: defaults) {
+        if let saved = SetupDraft.load(from: app.defaults) {
             storedDraft = Self.withoutChildAsMe(saved)
+            isStarting = false
         } else {
+            isStarting = true
             let me = DraftPerson(isMe: true)
             storedDraft = SetupDraft(people: [me])
             openPersonID = me.id
@@ -101,6 +102,7 @@ final class SetupModel {
     private func move(to new: SetupStep) {
         step = new
         openPersonID = nil
+        returnsToCheck = false
         error = nil
         if new == .budget, draft.budget == nil {
             let range = Self.budgetRange
@@ -117,20 +119,53 @@ final class SetupModel {
         openPersonID = person.id
     }
 
-    func removePerson(_ id: DraftPerson.ID) {
-        guard !isLocked else { return }
-        draft.people.removeAll { $0.id == id }
-        if openPersonID == id { openPersonID = nil }
+    /// The last person stays.
+    func canRemove(_ id: DraftPerson.ID) -> Bool {
+        draft.people.count > 1 && person(id) != nil
     }
 
-    /// Opens someone's details, going back to the family step for them. Nil closes.
-    func openPerson(_ id: DraftPerson.ID?) {
-        guard !isLocked else { return }
-        if let id {
-            guard draft.people.contains(where: { $0.id == id }) else { return }
-            if step != .family { move(to: .family) }
+    /// Someone with nothing to lose goes without being asked about.
+    func removalNeedsAsking(_ id: DraftPerson.ID) -> Bool {
+        guard let person = person(id) else { return false }
+        return !person.trimmedName.isEmpty || !person.allergies.isEmpty
+    }
+
+    func removePerson(_ id: DraftPerson.ID) {
+        guard !isLocked, canRemove(id) else { return }
+        draft.people.removeAll { $0.id == id }
+        if openPersonID == id { leavePerson() }
+    }
+
+    /// Opens someone's details, going back to the family step for them.
+    func openPerson(_ id: DraftPerson.ID) {
+        guard !isLocked, person(id) != nil else { return }
+        if step != .family {
+            let isFromCheck = step == .confirm
+            move(to: .family)
+            returnsToCheck = isFromCheck
         }
         openPersonID = id
+    }
+
+    /// The open person has a name that is not only spaces.
+    var canClosePerson: Bool {
+        openPersonID.flatMap(person)?.trimmedName.isEmpty == false
+    }
+
+    /// "Done".
+    func closePerson() {
+        guard !isLocked, canClosePerson else { return }
+        isStarting = false
+        leavePerson()
+    }
+
+    private func leavePerson() {
+        openPersonID = nil
+        if returnsToCheck { move(to: .confirm) }
+    }
+
+    private func person(_ id: DraftPerson.ID) -> DraftPerson? {
+        draft.people.first { $0.id == id }
     }
 
     /// Only one person is me, and never a child.
@@ -158,6 +193,8 @@ final class SetupModel {
         if !isSaved {
             do {
                 try await app.households.finishSetup(draft)
+                guard !isSignedOut else { return false }
+                app.setupWasSaved()
             } catch is CancellationError {
                 return false
             } catch {
@@ -168,11 +205,11 @@ final class SetupModel {
                     self.error = failure.message
                     return false
                 }
-                wasAlreadySetUp = true
+                // What it holds may not be what was on screen, so the draft stays: `AppModel`
+                // says so as it throws it away, even if that is at the next launch.
+                guard !isSignedOut else { return false }
             }
-            guard !isSignedOut else { return false }
             isSaved = true
-            SetupDraft.clear(from: defaults)
         }
 
         await app.refresh()

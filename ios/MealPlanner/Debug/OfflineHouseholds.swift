@@ -11,6 +11,14 @@ import Foundation
 /// time. `-signedIn longname` has just joined one whose first adult has a long single name.
 /// `-holdCalls` as well holds each sign-in call until the test posts the Darwin notification
 /// `uk.familymealplanner.offline.release`, or for five minutes.
+///
+/// For family setup: `-signedIn setup` is in a household with nobody in it, `setupfails` too but
+/// the first send of the family fails as offline, `setupexists` too but the send finds that there
+/// is a family already, and `family` is in a household with one. Offline launches keep their own
+/// defaults, emptied at launch unless `-keepsAnswers` is given, so none reads or writes a real
+/// draft. `-setupDraft` saves one first: `four` is Sam (me), Alex, Leo (4 to 6, nuts) and Mia
+/// (toddler, dairy); `five` adds Ivy (7 to 10); `nine` adds Noah (11 to 14, gluten and sesame),
+/// Grandma, Grandad and Rose (toddler); `longname` is Sam (me) and Christopherson.
 @MainActor
 func offlineModel(arguments: [String]) -> AppModel? {
     let flag = arguments.firstIndex(of: "-signedIn")
@@ -18,13 +26,45 @@ func offlineModel(arguments: [String]) -> AppModel? {
     let isSignedOut = arguments.contains("-signedOut")
     // UI tests pass their own arguments, and the gallery needs no backend.
     guard scenario != nil || isSignedOut || arguments.contains("-gallery") else { return nil }
+    let suite = "offline"
+    guard let defaults = UserDefaults(suiteName: suite) else { fatalError("No offline defaults") }
+    if !arguments.contains("-keepsAnswers") { defaults.removePersistentDomain(forName: suite) }
+    let draft = arguments.firstIndex(of: "-setupDraft")
+        .flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+    draft.flatMap(offlineDraft)?.save(to: defaults)
     let app = AppModel(
         auth: OfflineAuth(isSignedIn: scenario != nil, holdsCalls: arguments.contains("-holdCalls")),
-        households: OfflineHouseholds(scenario: scenario)
+        households: OfflineHouseholds(scenario: scenario),
+        defaults: defaults
     )
     // Or an adult already in a household is taken straight to Ready.
     if ["crowd", "nolist", "longname"].contains(scenario) { app.joinedThisSession = true }
     return app
+}
+
+/// The answers `-setupDraft` leaves behind, as if given earlier.
+private func offlineDraft(_ name: String) -> SetupDraft? {
+    let me = DraftPerson(name: "Sam", isMe: true)
+    let four = [
+        me,
+        DraftPerson(name: "Alex"),
+        DraftPerson(name: "Leo", age: .y, allergies: [.nuts]),
+        DraftPerson(name: "Mia", age: .t, allergies: [.dairy]),
+    ]
+    let five = four + [DraftPerson(name: "Ivy", age: .c)]
+    switch name {
+    case "four": return SetupDraft(people: four)
+    case "five": return SetupDraft(people: five)
+    case "nine":
+        return SetupDraft(people: five + [
+            DraftPerson(name: "Noah", age: .o, allergies: [.gluten, .sesame]),
+            DraftPerson(name: "Grandma"),
+            DraftPerson(name: "Grandad"),
+            DraftPerson(name: "Rose", age: .t),
+        ])
+    case "longname": return SetupDraft(people: [me, DraftPerson(name: "Christopherson")])
+    default: return nil
+    }
 }
 
 /// Stands in for the household service.
@@ -32,7 +72,7 @@ actor OfflineHouseholds: HouseholdServicing {
     private let scenario: String?
     private var household: HouseholdSummary?
     private let people: [MemberSummary]
-    /// Whether the read that `nolist`, `reconnects` and `unread` fail once has been tried.
+    /// Whether the call that `nolist`, `reconnects`, `unread` and `setupfails` fail once has been tried.
     private var hasFailed = false
 
     init(scenario: String?) {
@@ -42,9 +82,12 @@ actor OfflineHouseholds: HouseholdServicing {
             : scenario == "longname" ? [("Christopher", .a), ("Sam", .a)]
             : [("Sam", .a), ("Alex", .a), ("Mia", .c)]
         people = names.enumerated().map { MemberSummary(id: UUID(), name: $1.0, age: $1.1, position: $0) }
-        if ["crowd", "nolist", "longname"].contains(scenario) {
-            household = HouseholdSummary(id: UUID(), name: "Our family", memberCount: names.count, myMemberID: nil)
+        let count: Int? = switch scenario {
+        case "setup", "setupfails", "setupexists": 0
+        case "crowd", "nolist", "longname", "family": names.count
+        default: nil
         }
+        household = count.map { HouseholdSummary(id: UUID(), name: "Our family", memberCount: $0, myMemberID: nil) }
     }
 
     func current() async throws -> HouseholdSummary? {
@@ -63,7 +106,14 @@ actor OfflineHouseholds: HouseholdServicing {
     }
 
     func invite() async throws -> String { "K7M2PQ" }
-    func finishSetup(_ draft: SetupDraft) async throws {}
+    func finishSetup(_ draft: SetupDraft) async throws {
+        try failFirst(for: "setupfails")
+        if scenario == "setupexists" {
+            household = summary(memberCount: people.count)
+            throw ServiceError.alreadySetUp
+        }
+        household = summary(memberCount: draft.people.count, myMemberID: draft.meIndex.map { _ in UUID() })
+    }
     func members() async throws -> [MemberSummary] {
         try failFirst(for: "nolist")
         return people
