@@ -69,6 +69,24 @@ final class SetupNoticeTests: XCTestCase {
         XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
     }
 
+    /// The other way round: a link that opens the app has its alert first, then the notice.
+    @MainActor
+    func testTheNoticeFollowsTheAlertFromALinkThatOpenedTheApp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-signedIn", "family", "-setupDraft", "four"]
+        app.open(URL(string: "mealplanner://join/K7M2PQ")!)
+        let other = app.alerts["You're already in a household."]
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
+        let notice = app.alerts["Your family was already set up"]
+        XCTAssertFalse(notice.exists)
+        other.buttons["OK"].tap()
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "The notice did not follow")
+        XCTAssertFalse(other.exists)
+        notice.buttons["OK"].tap()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "An alert came back")
+    }
+
     @MainActor
     private func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()

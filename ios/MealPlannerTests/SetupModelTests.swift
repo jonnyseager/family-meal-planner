@@ -613,8 +613,6 @@ final class SetupModelTests {
 
         await households.fail(current: nil)
         await serverHasTheFamily()
-        // Even with the tick gone: there is nothing left to check.
-        model.allConfirmed = false
         #expect(await model.finish())
         #expect(model.error == nil)
         #expect(app.phase == .ready)
@@ -727,6 +725,8 @@ final class SetupModelTests {
         model.setMe(false, for: first)
         model.openPerson(first)
         model.closePerson()
+        model.allConfirmed = false
+        #expect(model.allConfirmed)
         model.back()
         model.next()
         #expect(model.draft == before)
@@ -928,6 +928,21 @@ final class SetupModelTests {
         await eventually { next.phase == .ready }
         #expect(next.visibleSetupNotice == .alreadySetUp)
         #expect(saved == nil)
+    }
+
+    // Such as a last keystroke, or an autocorrection, as the screen goes.
+    @Test func anEditAfterSetupHasGoneIsNotWrittenBack() async {
+        let model = await model()
+        model.draft.people[0].allergies = [.nuts]
+        await serverHasTheFamily()
+        await app.refresh()
+        #expect(app.phase == .ready)
+        #expect(saved == nil)
+        app.dismissSetupNotice()
+        model.draft.people[0].name = "Sam"
+        #expect(saved == nil)
+        await app.refresh()
+        #expect(app.setupNotice == nil)
     }
 
     // A session change can read the new family before the reply to the send arrives.

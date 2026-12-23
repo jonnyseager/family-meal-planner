@@ -24,8 +24,8 @@ final class SetupModel {
             let new = Self.withoutChildAsMe(newValue)
             if Self.allergyCheck(new) != Self.allergyCheck(storedDraft) { isTicked = false }
             storedDraft = new
-            // Holds allergy data: not after a sign-out has cleared it.
-            if !isSignedOut { new.save(to: defaults) }
+            // Holds allergy data: not once a sign-out, or the end of setup, has cleared it.
+            if !isSignedOut, app.phase == .setup { new.save(to: defaults) }
         }
     }
     private(set) var step = SetupStep.family
@@ -37,6 +37,7 @@ final class SetupModel {
     var allConfirmed: Bool {
         get { isTicked }
         set {
+            guard !isLocked else { return }
             if !newValue || step == .confirm { isTicked = newValue }
         }
     }

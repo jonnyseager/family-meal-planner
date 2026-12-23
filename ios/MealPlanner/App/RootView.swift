@@ -3,9 +3,13 @@ import SwiftUI
 /// Shows the screen for the app's phase.
 struct RootView: View {
     let app: AppModel
+    /// Between one alert coming down and the next going up. Tests make it long, to see who waits.
+    var alertGap = Duration.milliseconds(600)
     @State private var table = Table()
-    /// The alert that is up. It follows `wantedAlert`, a moment behind.
+    /// The alert that is up. It follows `wantedAlert`.
     @State private var alert: AppAlert?
+    /// When the last one was taken down.
+    @State private var alertCameDown: ContinuousClock.Instant?
 
     private enum AppAlert: Equatable {
         case alreadyInHousehold
@@ -32,33 +36,52 @@ struct RootView: View {
         .environment(table)
         .alert("You're already in a household.", isPresented: Binding(
             get: { alert == .alreadyInHousehold },
-            set: { if !$0, alert == .alreadyInHousehold { app.showsAlreadyInHousehold = false } }
+            set: {
+                guard !$0, alert == .alreadyInHousehold else { return }
+                takeAlertDown()
+                app.showsAlreadyInHousehold = false
+            }
         )) {
             Button("OK", role: .cancel) {}
         }
         // Only OK settles a notice. SwiftUI also closes an alert for reasons of its own.
         .alert(
             shownNotice?.title ?? "",
-            isPresented: Binding(get: { shownNotice != nil }, set: { _ in }),
+            isPresented: Binding(
+                get: { shownNotice != nil },
+                // Closed, by OK or not. If the notice is still owed it goes up again.
+                set: { if !$0, shownNotice != nil { takeAlertDown() } }
+            ),
             presenting: shownNotice
         ) { notice in
             Button("OK", role: .cancel) {
-                alert = nil
+                takeAlertDown()
                 // Not if it has changed under the alert: the new one has not been read.
                 if app.visibleSetupNotice == notice { app.dismissSetupNotice() }
             }
         } message: { notice in
             Text(notice.message)
         }
-        // SwiftUI loses an alert that is put up while another is still going, and then shows
-        // neither. So the old one comes down first, and the next waits until it has gone.
-        .task(id: wantedAlert) {
-            alert = nil
-            guard wantedAlert != nil else { return }
-            try? await Task.sleep(for: .milliseconds(600))
-            if !Task.isCancelled { alert = wantedAlert }
-        }
+        .task(id: [wantedAlert, alert]) { await followWantedAlert() }
         .task { await app.start() }
+    }
+
+    private func takeAlertDown() {
+        alert = nil
+        alertCameDown = .now
+    }
+
+    /// SwiftUI loses an alert that is put up while another is still going, and then shows
+    /// neither. So the old one comes down first, and the next waits until it has gone. With none
+    /// just gone it goes straight up, so there is no moment to act in without having read it.
+    private func followWantedAlert() async {
+        guard alert != wantedAlert else { return }
+        // Taking it down changes the task's id, which brings us back to put the next one up.
+        guard alert == nil else { return takeAlertDown() }
+        if let alertCameDown {
+            try? await Task.sleep(until: alertCameDown + alertGap, clock: .continuous)
+        }
+        if !Task.isCancelled { alert = wantedAlert }
     }
 
     private var phaseScreen: some View {
