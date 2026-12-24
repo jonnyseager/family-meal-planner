@@ -235,7 +235,8 @@ extension XCTestCase {
         // Away with the keyboard, then to the top.
         scrollToTop(app, top: top)
         let scroll = app.scrollViews.firstMatch
-        for page in 1...8 {
+        // Nine people in the largest text take 11 on the smallest iPhone.
+        for page in 1...16 {
             add(screenshot(named: String(format: "%@-%02d", name, page)))
             if end.frame.maxY <= scroll.frame.maxY { return }
             drag(app, up: true)

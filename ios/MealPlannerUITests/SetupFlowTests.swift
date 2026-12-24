@@ -62,11 +62,12 @@ final class SetupFlowTests: XCTestCase {
         assertList(of: Array(nine.prefix(5)), in: app)
     }
 
-    /// "Christopherson" is wider than a place, so everyone goes into the list.
+    /// "Christopherson" is wider than a place on an iPhone, so everyone goes into the list.
     @MainActor
-    func testALongNameMakesAList() {
+    func testALongNameMakesAList() throws {
         let app = open("longname", appearance: .light)
         add(screenshot(named: "family-longname"))
+        if UIDevice.current.userInterfaceIdiom == .pad { throw XCTSkip("An iPad has room for it in a place") }
         assertList(of: [nine[0], "Christopherson, teen or adult, no allergies"], in: app)
     }
 
@@ -91,12 +92,22 @@ final class SetupFlowTests: XCTestCase {
     func testGoingOnAndBack() {
         let app = open("four", appearance: .light)
         XCTAssertFalse(app.buttons["Back"].exists)
+        // The whole table before the words, even where they are beside each other.
+        assertReadInOrder(nine.prefix(4) + ["Add a person", title, "That's everyone"], in: app)
         app.buttons["That's everyone"].tap()
 
         XCTAssertTrue(app.staticTexts["Which meals do you usually eat together?"].waitForExistence(timeout: 5))
         let back = app.buttons["Back"]
         XCTAssertGreaterThanOrEqual(waitUntilStill(back).height, 44)
         add(screenshot(named: "second-step"))
+        assertReadInOrder(
+            ["Breakfast", "Lunch", "Dinner", "Which meals do you usually eat together?", "Next"], in: app
+        )
+        // First of all on an iPhone, where they are on the table. On an iPad they are first on the card.
+        let order = readingOrder(in: app)
+        let bar = UIDevice.current.userInterfaceIdiom == .pad
+            ? order.prefix { $0 != "Which meals do you usually eat together?" }.suffix(2) : order.prefix(2)
+        XCTAssertEqual(Set(bar), ["Step 2 of 7", "Back"], "VoiceOver comes to them later")
         // Near its lower edge, below the pill.
         back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
@@ -175,6 +186,33 @@ final class SetupFlowTests: XCTestCase {
             goOn(to: "What's your food budget for the week?", in: app)
             add(screenshot(named: "budget-\(who)"))
             app.terminate()
+        }
+    }
+
+    /// With as many as it is drawn for, whatever is last on a step can be scrolled wholly into view.
+    @MainActor
+    func testTheEndOfEveryStepCanBeReachedWithNine() {
+        let app = open("nine", appearance: .light)
+        let scroll = app.scrollViews.firstMatch
+        for (index, (heading, last)) in [
+            (title, "That's everyone"), ("Which meals do you usually eat together?", "Next"),
+            ("On school and work days, who's out at lunchtime?", "Next"), ("How many snacks a day?", "Next"),
+            ("Where do you usually do your big shop?", "Next"), ("What's your food budget for the week?", "Next"),
+            (check, "Plan my week"),
+        ].enumerated() {
+            XCTAssertTrue(app.staticTexts[heading].waitForExistence(timeout: 5), "\"\(heading)\" did not come")
+            _ = waitUntilStill(app.staticTexts[heading])
+            if app.buttons["Aldi"].exists { choose(app.buttons["Aldi"], in: app) }
+            let button = app.buttons[last]
+            bringOnScreen(button, in: app)
+            // As far as it goes, by the edge, where there is nothing to tap.
+            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).press(
+                forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.1))
+            )
+            let frame = waitUntilStill(button)
+            XCTAssertTrue(app.frame.contains(frame), "\"\(last)\" is at \(frame) under \"\(heading)\"")
+            add(screenshot(named: "nine-end-\(index + 1)"))
+            if last != "Plan my week" { button.tap() }
         }
     }
 
@@ -281,8 +319,9 @@ final class SetupFlowTests: XCTestCase {
         bringOnScreen(stepper, in: app)
         let frame = waitUntilStill(stepper)
         let isLarge = stepper.label == "Weekly food budget"
-        let isOneLine = frame.height < (isLarge ? 110 : 60)
-        let button: CGFloat = isOneLine ? (isLarge ? 56 : 44) : 64
+        // A line of its own is as tall as its buttons, which are 44 to 64. Two lines are taller.
+        let isOneLine = frame.height < (isLarge ? 110 : 70)
+        let button: CGFloat = isLarge ? (isOneLine ? 56 : 64) : min(frame.height, 64)
         let number: CGFloat = 44 + 2 * 8
         let x: CGFloat = switch (sign, isLarge, isOneLine) {
         case (.minus, false, true): frame.width - button * 1.5 - number
@@ -415,6 +454,60 @@ final class SetupFlowTests: XCTestCase {
         plan.tap()
         XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "There was a notice")
+    }
+
+    @MainActor
+    func testAFailedSaveAtTheLargestTextSize() {
+        let app = open("four", appearance: .light, contentSize: largest, scenario: "setupfails")
+        answerTheRest(in: app)
+        tick(in: app)
+        let plan = app.buttons["Plan my week"]
+        reveal(plan, in: app)
+        plan.tap()
+
+        let error = app.staticTexts["You're offline. Check your connection and try again."].firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 10))
+        _ = waitUntilStill(error)
+        add(screenshot(named: "check-failed-ax5-first"))
+        bringOnScreen(error, in: app)
+        add(screenshot(named: "check-failed-ax5"))
+        bringOnScreen(plan, in: app)
+        add(screenshot(named: "check-failed-ax5-end"))
+        plan.tap()
+        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+    }
+
+    /// The family is on the server, but the app could not read it back. It must not be sent again,
+    /// and nothing can be changed: what is on screen is what was saved.
+    @MainActor
+    func testSavedButNotReadBackOnlyTriesToReadItAgain() {
+        let app = open("four", appearance: .light, scenario: "setupunread")
+        answerTheRest(in: app)
+        tick(in: app)
+        let plan = app.buttons["Plan my week"]
+        reveal(plan, in: app)
+        plan.tap()
+
+        let error = app.staticTexts["You're offline. Check your connection and try again."].firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 10))
+        bringOnScreen(error, in: app)
+        add(screenshot(named: "check-saved-not-read"))
+        XCTAssertEqual(familySends(), 1)
+        for element in [app.buttons["Back"], app.buttons["Leo, allergies: nuts"], app.switches[checked]] {
+            XCTAssertFalse(element.isEnabled, "\(element) responds once it is saved")
+            let frame = element.frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        }
+        XCTAssertTrue(app.staticTexts[check].exists)
+        XCTAssertEqual(app.switches[checked].value as? String, "1")
+        XCTAssertTrue(plan.isEnabled)
+
+        reveal(plan, in: app)
+        plan.tap()
+        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "There was a notice")
+        XCTAssertEqual(familySends(), 1, "It was sent again")
     }
 
     /// They do not fit beside a name, so they go under it.
@@ -674,6 +767,77 @@ final class SetupFlowTests: XCTestCase {
         add(screenshot(named: "person-dark-ax5-keyboard-end"))
     }
 
+    @MainActor
+    func testPersonDetailsDark() {
+        let app = open("four", appearance: .dark)
+        app.buttons[nine[2]].tap()
+        XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+        capture("person-dark", app: app, top: app.textFields["Name"], downTo: app.buttons["Remove Leo"])
+    }
+
+    /// Part way through a name, and with everything checked.
+    @MainActor
+    func testTurningAnIPadKeepsWhereYouAre() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("An iPhone stays upright") }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let ways: [UIDeviceOrientation] = restingOrientation == .portrait
+            ? [.landscapeLeft, .portrait] : [.portrait, .landscapeLeft]
+        func turn(_ way: UIDeviceOrientation, _ picture: String) {
+            XCUIDevice.shared.orientation = way
+            let isTurned = expectation(
+                for: NSPredicate { _, _ in (app.frame.width > app.frame.height) == way.isLandscape },
+                evaluatedWith: nil
+            )
+            wait(for: [isTurned], timeout: 10)
+            Thread.sleep(forTimeInterval: 2)
+            add(screenshot(named: "\(picture)-\(way.isLandscape ? "side" : "upright")"))
+        }
+
+        let app = open("four", appearance: .light)
+        app.buttons[nine[2]].tap()
+        let name = app.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        waitForKeyboard(in: app)
+        name.typeText("nie")
+        waitForValue("Leonie", in: name)
+        for way in ways {
+            turn(way, "turned-name")
+            XCTAssertEqual(name.value as? String, "Leonie", "What was typed went")
+            XCTAssertTrue(app.buttons["Nuts allergy"].isSelected)
+            XCTAssertTrue(app.buttons["Remove Leonie"].exists, "They are not Leonie's details")
+        }
+        // Still typing in it.
+        name.typeText("a")
+        waitForValue("Leoniea", in: name)
+        name.typeText(XCUIKeyboardKey.delete.rawValue)
+        waitForValue("Leonie", in: name)
+        putKeyboardAway(in: app)
+        reveal(done(in: app), in: app)
+        done(in: app).tap()
+        XCTAssertTrue(app.buttons["Leonie, age 4 to 6, allergies: nuts"].waitForExistence(timeout: 5))
+
+        goOn(from: "That's everyone", to: "Which meals do you usually eat together?", in: app)
+        choose(app.buttons["Lunch"], in: app)
+        turn(ways[0], "turned-meals")
+        XCTAssertTrue(app.buttons["Lunch"].isSelected && app.buttons["Dinner"].isSelected)
+        turn(ways[1], "turned-meals")
+        goOn(to: "On school and work days, who's out at lunchtime?", in: app)
+        goOn(to: "How many snacks a day?", in: app)
+        goOn(to: "Where do you usually do your big shop?", in: app)
+        choose(app.buttons["Aldi"], in: app)
+        goOn(to: "What's your food budget for the week?", in: app)
+        goOn(to: check, in: app)
+        tick(in: app)
+        for way in ways {
+            turn(way, "turned-check")
+            XCTAssertTrue(app.staticTexts[check].exists, "It went to another step")
+            XCTAssertEqual(app.switches[checked].value as? String, "1", "The tick went")
+            XCTAssertTrue(app.buttons["Leonie, allergies: nuts"].exists)
+            XCTAssertTrue(app.buttons["Plan my week"].isEnabled)
+        }
+    }
+
     /// A card leaves everyone round the table while someone's name is typed. Whether it is too long
     /// for a place there is settled by Done, not by a key.
     @MainActor
@@ -720,6 +884,22 @@ final class SetupFlowTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// What VoiceOver comes to, in its order. It does not go into a button.
+    @MainActor
+    private func readingOrder(in app: XCUIApplication) -> [String] {
+        func labels(_ element: any XCUIElementSnapshot) -> [String] {
+            let inside = element.elementType == .button ? [] : element.children.flatMap(labels)
+            return (element.label.isEmpty ? [] : [element.label]) + inside
+        }
+        return (try? app.scrollViews.firstMatch.snapshot().children.flatMap(labels)) ?? []
+    }
+
+    /// VoiceOver comes to these in this order, whatever it comes to in between.
+    @MainActor
+    private func assertReadInOrder(_ labels: [String], in app: XCUIApplication, line: UInt = #line) {
+        XCTAssertEqual(readingOrder(in: app).filter(labels.contains), labels, "Read in another order", line: line)
+    }
 
     /// With no answers yet, so on your own details.
     @MainActor

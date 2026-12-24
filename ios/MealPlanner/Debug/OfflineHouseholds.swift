@@ -14,9 +14,10 @@ import notify
 /// the Darwin notification `uk.familymealplanner.offline.release`, or for five minutes.
 ///
 /// For family setup: `-signedIn setup` is in a household with nobody in it, `setupfails` too but
-/// the first send of the family fails as offline, `setupexists` too but the send finds that there
-/// is a family already, and `family` is in a household with one. The state of the Darwin
-/// notification `uk.familymealplanner.offline.sends` is how many times a family has been sent.
+/// the first send of the family fails as offline, `setupunread` too but the first read after it is
+/// saved does, `setupexists` too but the send finds that there is a family already, and `family` is
+/// in a household with one. The state of the Darwin notification
+/// `uk.familymealplanner.offline.sends` is how many times a family has been sent.
 ///
 /// Offline launches keep their own defaults, emptied at launch unless `-keepsAnswers` is given, so
 /// none reads or writes a real draft. `-setupDraft` saves one first: `four` is Sam (me), Alex, Leo
@@ -76,7 +77,8 @@ actor OfflineHouseholds: HouseholdServicing {
     private let scenario: String?
     private var household: HouseholdSummary?
     private let people: [MemberSummary]
-    /// Whether the call that `nolist`, `reconnects`, `unread` and `setupfails` fail once has been tried.
+    /// Whether the call that `nolist`, `reconnects`, `unread`, `setupfails` and `setupunread` fail
+    /// once has been tried.
     private var hasFailed = false
     private let hold: OfflineHold?
     private var sends: UInt64 = 0
@@ -95,7 +97,7 @@ actor OfflineHouseholds: HouseholdServicing {
             : [("Sam", .a), ("Alex", .a), ("Mia", .c)]
         people = names.enumerated().map { MemberSummary(id: UUID(), name: $1.0, age: $1.1, position: $0) }
         let count: Int? = switch scenario {
-        case "setup", "setupfails", "setupexists": 0
+        case "setup", "setupfails", "setupunread", "setupexists": 0
         case "crowd", "nolist", "longname", "family": names.count
         default: nil
         }
@@ -107,6 +109,7 @@ actor OfflineHouseholds: HouseholdServicing {
         try failFirst(for: "reconnects")
         // Only once there is one, so it is the read after joining that fails.
         if household != nil { try failFirst(for: "unread") }
+        if sends > 0 { try failFirst(for: "setupunread") }
         return household
     }
 
