@@ -392,6 +392,8 @@ All steps: `StepDots`, a Back link from step 2 on, content in a `ScrollView` so 
 
 ### Task 9: Tab shell, invite and sign out
 
+> **Replaced on 24 Dec 2026** by `2026-12-24-family-tab.md`, with its design in `../specs/2026-12-24-family-tab-design.md`. What follows is the first version, and the review's list that the new plan takes in. Of that list, points 4 and 5 are not in it: comparing what was saved is left for Plan 5, and an emoji's test waits until the plate next changes.
+
 **Files:**
 - Create: `ios/MealPlanner/Features/Shell/MainTabView.swift`, `WeekPlaceholderView.swift`, `ShopPlaceholderView.swift`, `RecipesPlaceholderView.swift`, `FamilyView.swift`, `InviteSheet.swift`
 - Create: `ios/MealPlannerTests/InviteShareTests.swift`
@@ -412,6 +414,8 @@ Family tab (this plan's slice only): list of members with person chips, age band
 > 3. **Never show "No allergies" when the allergies could not be read.** Say that they could not be read.
 > 4. **To consider, for Jonny:** once `members()` brings the allergies, what is saved can be compared with what was just given. "Your family was already set up" could then be kept for when they differ.
 > 5. **An emoji as a name has no automatic test**, only a picture. Add one when the plate next changes.
+> 6. **Two of the tests for double taps need a check of their own.** The screen tests that use `touchTwice` would still pass if a new Xcode stopped sending the second touch, so add one where both touches must count: a chip touched twice on an open person ends as it began, after showing that one touch changes it. In `theWaitStartsAgainAndAlwaysEnds`, show that the screen really leaves and comes back.
+> 7. **"This is me" can go off without a word.** If a parent taps a child's age on their own details and then goes back to adult, "This is me" stays off (`SetupModel.withOneMe`), and the family is saved without saying which of them is the parent. A real family saved from an iPad on 24 Dec came out like that; whether by this route or by hand isn't known. Put it back when the age goes back to adult, unless someone else has been chosen since. In the Family tab, a parent who is nobody in the list should be able to say which they are.
 
 - [ ] **Step 1: Write failing test:** `inviteMessage(code: "K7M2PQ")` contains `mealplanner://join/K7M2PQ`, contains "7 days", contains no "—".
 - [ ] **Step 2: Run.** FAIL. **Step 3: Implement.** **Step 4: Run.** PASS.
@@ -434,7 +438,7 @@ Family tab (this plan's slice only): list of members with person chips, age band
 - [ ] **Step 4: Full test run:** `deno test --allow-read design/ supabase/functions/` and `xcodebuild test` (unit and UI, iPhone and iPad). Expected: all PASS. Record the counts.
 - [ ] **Step 5: Device check** (optional, if Jonny has his iPhone to hand): install a Debug build and try Sign in with Apple once.
 - [ ] **Step 6: Commit and push**: "Plan 3: foundation screenshots and handoff". Show Jonny the light and dark iPhone set and the iPad set.
-- [ ] **Step 7: Ask Jonny for "proceed"** before applying `20261220000100_finish_setup.sql` to production. It is additive (a new function, no table changes) and can be dropped again, but it is still a production change.
+- [ ] **Step 7: Ask Jonny for "proceed"** before applying `20261220000100_finish_setup.sql` and `20261224000100_current_invite.sql` to production. Both are additive (a new function each, no table changes) and can be dropped again, but they are still production changes.
 
 ---
 
@@ -453,3 +457,12 @@ Family tab (this plan's slice only): list of members with person chips, age band
 ## Before anyone outside uses the app
 
 - **Everything given in setup can be changed.** The first screen says "You can change anything later." After setup that is not true yet of names, ages, allergies, meals, snacks, supermarket or budget. The Family tab in Task 9 only shows the family. Changing it is Plan 5, so no real family uses the app before Plan 5 is done.
+
+## Asked for, for Plan 5
+
+- **A photo for each person** (Jonny, 24 Dec 2026, after trying setup on a real iPhone and iPad). Someone can have a photo in place of their initial. It belongs with changing the family after setup. Jonny has not seen a design yet, so it needs one first. It should settle:
+  - where a photo shows: the plates in setup, the Family tab, and the small chips, where a face is very small;
+  - whether it can be added during setup or only afterwards;
+  - what stays when there is no photo: the initial and its colour, as now;
+  - that these are often photos of children: only the household can see them, they are not public links, they go when the person, the household or the account is deleted, and the privacy policy says so;
+  - what storing them costs, quoted to Jonny before anything is turned on.
