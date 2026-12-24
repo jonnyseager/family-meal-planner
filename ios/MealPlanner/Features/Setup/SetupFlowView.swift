@@ -118,6 +118,7 @@ struct SetupFlowView: View {
         .overlay(alignment: .top) {
             if !room.isCard, !isPersonOpen {
                 SetupBar(step: model.step, isOnCloth: true, isLocked: model.isLocked) { model.back() }
+                    .accessibilitySortPriority(ReadingOrder.barOnCloth)
                     .padding(.horizontal, 20)
                     .padding(.leading, room.windowButtons)
                     .padding(.top, SetupBar.top)
@@ -161,6 +162,8 @@ struct SetupFlowView: View {
             // Beside the words, not round them.
             if isCard, !isPersonOpen {
                 SetupBar(step: model.step, isOnCloth: false, isLocked: model.isLocked) { model.back() }
+                    // The dots' own animation is for the dots, not for where the card has them.
+                    .geometryGroup()
                     .padding(.bottom, 22)
             }
             words(isList: isStrip, isCard: isCard)

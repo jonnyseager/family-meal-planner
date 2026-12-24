@@ -237,6 +237,7 @@ struct SetupTable: View {
         .accessibilityAddTraits(isChosen == true ? .isSelected : [])
         .allowsHitTesting(dish.meal != nil)
         .accessibilityHidden(dish.meal == nil)
+        .accessibilitySortPriority(ReadingOrder.table)
         .modifier(FadesInPlace())
     }
 
@@ -260,6 +261,7 @@ struct SetupTable: View {
         .accessibilityAddTraits(isOut == true ? .isSelected : [])
         .allowsHitTesting(canTapPlaces)
         .accessibilityHidden(!canTapPlaces)
+        .accessibilitySortPriority(ReadingOrder.table)
         // A seat has a width to give it. A point on the table does not.
         .frame(width: place.isOnlyOne ? room.openPlace.width : nil)
         .modifier(FadesInPlace())
@@ -277,6 +279,7 @@ struct SetupTable: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Add a person")
+        .accessibilitySortPriority(ReadingOrder.addPerson)
         .modifier(FadesInPlace())
     }
 
@@ -373,13 +376,24 @@ extension SetupRoom {
     var lettering: SetupPlace.Lettering { placeSizes(for: 1, on: .family)[0].lettering }
 }
 
+/// What VoiceOver reads first, highest first. The words and buttons on the sheet or card come last,
+/// at 0. Left to itself it reads across a table and the card beside it, and comes to "Add a person"
+/// before the fourth of four people.
+enum ReadingOrder {
+    static let barOnCloth = 3.0
+    static let table = 2.0
+    static let addPerson = 1.0
+}
+
 /// Comes and goes by fading where it lies. With Reduce Motion it is also moved straight to a new
-/// place, even by a change that fades something else.
+/// place, even by a change that fades something else, or by the tap that moves it: a button lights up
+/// again with an animation of its own, which would take where it is along.
 private struct FadesInPlace: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
+            .geometryGroup()
             .transaction { if reduceMotion { $0.animation = nil } }
             .transition(.opacity)
     }
