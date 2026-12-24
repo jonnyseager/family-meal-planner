@@ -37,7 +37,9 @@ extension XCTestCase {
         XCUIDevice.shared.orientation = restingOrientation
     }
 
-    /// Waits for the element to stop moving, as it does while a keyboard arrives.
+    /// Waits for the element to stop moving, as it does while a keyboard arrives. Never for less than half
+    /// a second, which is also longer than setup ignores touches for when its step changes or someone's
+    /// details open or close.
     @MainActor
     func waitUntilStill(_ element: XCUIElement) -> CGRect {
         var last = element.frame
@@ -266,7 +268,44 @@ extension XCTestCase {
     }
 }
 
+/// What XCTest makes its own taps with. Not in its headers, so a new Xcode may name them otherwise.
+@objc private protocol TouchMaker {
+    @objc(initForTouchAtPoint:offset:) func touch(at point: CGPoint, from start: TimeInterval) -> AnyObject
+    @objc(liftUpAtOffset:) func lift(at end: TimeInterval)
+    @objc(initWithName:interfaceOrientation:) func record(named: String, orientation: Int) -> AnyObject
+    @objc(addPointerEventPath:) func add(_ touch: AnyObject)
+    @objc(synthesizeWithError:) func send() throws
+}
+
 extension XCTestCase {
+    /// Two touches a fifth of a second apart, as someone who double taps by habit makes them. XCTest's
+    /// own calls can't: between two `tap()`s it waits for the app to be still, and the second touch of a
+    /// `doubleTap()` goes down in the instant that the first lifts, before the app has done anything.
+    @MainActor
+    func touchTwice(_ element: XCUIElement, at spot: CGVector, in app: XCUIApplication) throws {
+        func make(_ name: String) throws -> any TouchMaker {
+            let kind = try XCTUnwrap(NSClassFromString(name), "This Xcode has no \(name)") as AnyObject
+            let new = try XCTUnwrap(kind.perform(NSSelectorFromString("alloc")))
+            return unsafeBitCast(new.takeUnretainedValue(), to: (any TouchMaker).self)
+        }
+        let point = element.coordinate(withNormalizedOffset: spot).screenPoint
+        // Time with no touch in it is left out, so one on the bare edge of the window fills it.
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.8))
+            .withOffset(CGVector(dx: 3, dy: 0)).screenPoint
+        // The numbers for which way up it is are the same for a device and its screen.
+        let record = unsafeBitCast(
+            try make("XCSynthesizedEventRecord")
+                .record(named: "Two quick touches", orientation: max(XCUIDevice.shared.orientation.rawValue, 1)),
+            to: (any TouchMaker).self
+        )
+        for (place, start, end) in [(point, 0, 0.03), (edge, 0.035, 0.195), (point, 0.2, 0.23)] {
+            let touch = try make("XCPointerEventPath").touch(at: place, from: start)
+            unsafeBitCast(touch, to: (any TouchMaker).self).lift(at: end)
+            record.add(touch)
+        }
+        try record.send()
+    }
+
     /// Lets the call the app is holding finish. Only once its spinner has been seen.
     func releaseCall() {
         notify_post("uk.familymealplanner.offline.release")

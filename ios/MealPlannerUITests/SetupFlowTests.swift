@@ -92,8 +92,9 @@ final class SetupFlowTests: XCTestCase {
     func testGoingOnAndBack() {
         let app = open("four", appearance: .light)
         XCTAssertFalse(app.buttons["Back"].exists)
-        // The whole table before the words, even where they are beside each other.
-        assertReadInOrder(nine.prefix(4) + ["Add a person", title, "That's everyone"], in: app)
+        assertReadInOrder(
+            bar: ["Step 1 of 7"], table: nine.prefix(4) + ["Add a person"], words: [title, "That's everyone"], in: app
+        )
         app.buttons["That's everyone"].tap()
 
         XCTAssertTrue(app.staticTexts["Which meals do you usually eat together?"].waitForExistence(timeout: 5))
@@ -101,24 +102,52 @@ final class SetupFlowTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(waitUntilStill(back).height, 44)
         add(screenshot(named: "second-step"))
         assertReadInOrder(
-            ["Breakfast", "Lunch", "Dinner", "Which meals do you usually eat together?", "Next"], in: app
+            bar: ["Back", "Step 2 of 7"], table: ["Breakfast", "Lunch", "Dinner"],
+            words: ["Which meals do you usually eat together?", "Next"], in: app
         )
-        // First of all on an iPhone, where they are on the table. On an iPad they are first on the card.
-        let order = readingOrder(in: app)
-        let bar = UIDevice.current.userInterfaceIdiom == .pad
-            ? order.prefix { $0 != "Which meals do you usually eat together?" }.suffix(2) : order.prefix(2)
-        XCTAssertEqual(Set(bar), ["Step 2 of 7", "Back"], "VoiceOver comes to them later")
+        // Someone feeling for "Back" with VoiceOver would find the dots instead.
+        let dots = app.descendants(matching: .any)["Step 2 of 7"].firstMatch
+        XCTAssertFalse(dots.frame.intersects(back.frame), "The dots, \(dots.frame), are over Back, \(back.frame)")
         // Near its lower edge, below the pill.
         back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+        _ = waitUntilStill(app.staticTexts[title])
 
         // Someone's details have neither dots nor Back. "Done" is the way out.
         app.buttons[nine[2]].tap()
         let done = app.buttons["Done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Back"].exists)
+        _ = waitUntilStill(done)
         done.tap()
         XCTAssertTrue(app.buttons[nine[2]].waitForExistence(timeout: 5))
+    }
+
+    /// Everyone has a place, or is in a list under the title, or has a place to clear at lunch.
+    @MainActor
+    func testTheReadingOrderOfABigFamilyAListAndLunch() {
+        let add = "Add a person", go = "That's everyone"
+        var app = open("nine", appearance: .light)
+        assertReadInOrder(bar: ["Step 1 of 7"], table: nine + [add], words: [title, go], in: app)
+        app.terminate()
+
+        app = open("longname", appearance: .light)
+        let two = [nine[0], "Christopherson, teen or adult, no allergies"]
+        // An iPad has room for Christopherson in a place.
+        let isList = UIDevice.current.userInterfaceIdiom != .pad
+        assertReadInOrder(
+            bar: ["Step 1 of 7"], table: isList ? [] : two + [add], words: [title] + (isList ? two + [add] : []) + [go],
+            in: app
+        )
+        app.terminate()
+
+        app = open("four", appearance: .light)
+        let whoIsOut = "On school and work days, who's out at lunchtime?"
+        goOn(from: go, to: "Which meals do you usually eat together?", in: app)
+        goOn(to: whoIsOut, in: app)
+        assertReadInOrder(
+            bar: ["Back", "Step 3 of 7"], table: ["Sam", "Alex", "Leo", "Mia"], words: [whoIsOut, "Next"], in: app
+        )
     }
 
     // MARK: The middle steps
@@ -358,6 +387,7 @@ final class SetupFlowTests: XCTestCase {
             reveal(another, in: app)
             another.tap()
             XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+            _ = waitUntilStill(app.textFields["Name"])
             fillIn(name, age: age, allergies: allergies, in: app, picture: picture)
         }
         for person in [nine[0], nine[1], nine[2], "Mia, toddler, allergies: dairy, egg"] {
@@ -384,6 +414,7 @@ final class SetupFlowTests: XCTestCase {
         reveal(leo, in: app)
         leo.tap()
         XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+        _ = waitUntilStill(app.textFields["Name"])
         XCTAssertEqual(app.textFields["Name"].value as? String, "Leo")
         choose(app.buttons["Sesame allergy"], in: app)
         capture("setup-13-leo-again", app: app, top: app.textFields["Name"], downTo: app.buttons["Remove Leo"])
@@ -541,6 +572,80 @@ final class SetupFlowTests: XCTestCase {
         waitForValue("0", in: checked)
     }
 
+    // MARK: Double taps
+
+    /// "Next" is where "That's everyone" was.
+    @MainActor
+    func testADoubleTapGoesOnByOneStep() throws {
+        let app = open("four", appearance: .light)
+        reveal(app.buttons["That's everyone"], in: app)
+        try touchTwice(app.buttons["That's everyone"], at: CGVector(dx: 0.5, dy: 0.5), in: app)
+        XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 5))
+        _ = waitUntilStill(app.buttons["Next"])
+        XCTAssertTrue(app.staticTexts["Which meals do you usually eat together?"].exists, "It went past the meals")
+    }
+
+    /// Someone's allergies come up where the check's rows were, so the second touch of a double tap must
+    /// not reach them.
+    @MainActor
+    func testADoubleTapOnTheCheckOnlyOpensSomeone() throws {
+        let app = open("four", appearance: .light)
+        answerTheRest(in: app)
+        let leo = app.buttons["Leo, allergies: nuts"]
+        // On an iPhone, where "Nuts", "Sesame" and "Soy" come up.
+        for across in [0.07, 0.35, 0.5] {
+            reveal(leo, in: app)
+            try touchTwice(leo, at: CGVector(dx: across, dy: 0.5), in: app)
+            XCTAssertTrue(app.buttons["Remove Leo"].waitForExistence(timeout: 5), "Leo was not opened")
+            _ = waitUntilStill(done(in: app))
+            for allergy in ["Gluten", "Dairy", "Egg", "Fish", "Nuts", "Sesame", "Soy"] {
+                XCTAssertEqual(
+                    app.buttons["\(allergy) allergy"].isSelected, allergy == "Nuts",
+                    "\(allergy) changed, with a double tap \(across) of the way along the row"
+                )
+            }
+            reveal(done(in: app), in: app)
+            done(in: app).tap()
+            XCTAssertTrue(leo.waitForExistence(timeout: 5))
+            _ = waitUntilStill(leo)
+        }
+    }
+
+    /// Nor may it turn on the switch that says they have checked, or open someone else. On an iPhone the
+    /// switch comes up where "Done" was with six people, and with nine a row does.
+    @MainActor
+    func testADoubleTapOnDoneOnlyGoesBackToTheCheck() throws {
+        for (who, isJoinedByBo) in [("five", true), ("nine", false)] {
+            let app = open(who, appearance: .light)
+            if isJoinedByBo {
+                app.buttons["Add a person"].tap()
+                XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
+                _ = waitUntilStill(app.textFields["Name"])
+                type("Bo", into: app.textFields["Name"], in: app)
+                reveal(done(in: app), in: app)
+                done(in: app).tap()
+                XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+                _ = waitUntilStill(app.staticTexts[title])
+            }
+            answerTheRest(in: app)
+            let leo = app.buttons["Leo, allergies: nuts"]
+            reveal(leo, in: app)
+            leo.tap()
+            XCTAssertTrue(app.buttons["Remove Leo"].waitForExistence(timeout: 5))
+            _ = waitUntilStill(done(in: app))
+            reveal(done(in: app), in: app)
+            // The upper half, which is where the switch comes up.
+            try touchTwice(done(in: app), at: CGVector(dx: 0.8, dy: 0.25), in: app)
+            XCTAssertTrue(app.staticTexts[check].waitForExistence(timeout: 5), "Someone else was opened")
+            _ = waitUntilStill(app.staticTexts[check])
+            XCTAssertTrue(app.staticTexts[check].exists, "Someone else was opened")
+            XCTAssertEqual(app.switches[checked].value as? String, "0", "It says they have checked")
+            // Touches are felt again.
+            tick(in: app)
+            app.terminate()
+        }
+    }
+
     /// The offline service counts the sends, with any still held. The first one fails, so that the
     /// next try shows a second would have been counted.
     @MainActor
@@ -667,6 +772,7 @@ final class SetupFlowTests: XCTestCase {
 
         let add = app.buttons["Add a person"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
+        _ = waitUntilStill(add)
         add.tap()
         let (name, wontEat) = (app.textFields["Name"], app.textFields["Won't eat"])
         let (me, age) = (app.buttons["This is me"], app.buttons["Age 4 to 6"])
@@ -728,14 +834,17 @@ final class SetupFlowTests: XCTestCase {
         // With nothing to lose they just go.
         add.tap()
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        _ = waitUntilStill(remove)
         reveal(remove, in: app)
         remove.tap()
         XCTAssertTrue(add.waitForExistence(timeout: 5))
+        _ = waitUntilStill(add)
         XCTAssertFalse(app.buttons["Someone with no name yet, teen or adult, no allergies"].exists)
 
         add.tap()
         let nuts = app.buttons["Nuts allergy"]
         XCTAssertTrue(nuts.waitForExistence(timeout: 5))
+        _ = waitUntilStill(nuts)
         choose(nuts, in: app)
         ask(toRemove: "this person", in: app, picture: "person-remove-no-name")
         app.alerts.buttons["Remove"].tap()
@@ -797,6 +906,7 @@ final class SetupFlowTests: XCTestCase {
         app.buttons[nine[2]].tap()
         let name = app.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
+        _ = waitUntilStill(name)
         name.tap()
         waitForKeyboard(in: app)
         name.typeText("nie")
@@ -895,9 +1005,15 @@ final class SetupFlowTests: XCTestCase {
         return (try? app.scrollViews.firstMatch.snapshot().children.flatMap(labels)) ?? []
     }
 
-    /// VoiceOver comes to these in this order, whatever it comes to in between.
+    /// VoiceOver comes to these in this order, whatever it comes to in between: the whole table before
+    /// the words, even where they are beside each other. "Back" and the dots are first of all on an
+    /// iPhone, where they are on the cloth, and on an iPad they are first on the card.
     @MainActor
-    private func assertReadInOrder(_ labels: [String], in app: XCUIApplication, line: UInt = #line) {
+    private func assertReadInOrder(
+        bar: [String], table: [String], words: [String], in app: XCUIApplication, line: UInt = #line
+    ) {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let labels = isPad ? table + bar + words : bar + table + words
         XCTAssertEqual(readingOrder(in: app).filter(labels.contains), labels, "Read in another order", line: line)
     }
 

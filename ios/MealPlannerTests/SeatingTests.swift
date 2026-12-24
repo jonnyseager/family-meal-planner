@@ -52,13 +52,20 @@ struct FamilyTableTests {
     ]
     nonisolated private static let smallestOnIPad = CGSize(width: 375, height: 486)
 
-    /// All but the smallest. Beside a card in the narrowest window with room for the meals, and in the
-    /// shortest. Above a card on an iPad, and in the narrowest and the shortest windows that have one
+    /// Those, and more with a card. Beside a card in the narrowest window with room for the meals, and in
+    /// the shortest. Above a card on an iPad, and in the narrowest and the shortest windows that have one
     /// there.
-    nonisolated private static let mealWindows = windows.filter { $0 != smallestOnIPad } + [
+    nonisolated private static let mealWindows = windows + [
         CGSize(width: 819, height: 650), CGSize(width: 1000, height: 486), CGSize(width: 834, height: 1210),
         CGSize(width: 600, height: 1000), CGSize(width: 600, height: 600),
     ]
+
+    /// Each in the usual text size and a large one. The smallest is here because it is the closest of all:
+    /// its names clear the plate below by the least that is allowed, with almost nothing to spare, so a
+    /// small change to a dish or the bar shows here first. In the large size its meals are chips.
+    nonisolated private static let mealTables = mealWindows.flatMap { window in
+        [DynamicTypeSize.large, .xxxLarge].map { (window, $0) }
+    }.filter { $0 != (smallestOnIPad, .xxxLarge) }
 
     /// The two dishes on the table when everyone is in a list, down to the narrowest window with a card
     /// beside it.
@@ -126,7 +133,7 @@ struct FamilyTableTests {
 
     /// The meals to choose are at drawn points, so nothing in the layout keeps them apart. A chosen
     /// one has a ring and a tick as well.
-    @Test(arguments: mealWindows, [DynamicTypeSize.large, .xxxLarge])
+    @Test(arguments: mealTables)
     func noMealMeetsAnother(window: CGSize, typeSize: DynamicTypeSize) throws {
         let room = roomUnderTheClock(window)
         let (plates, height) = try layMeals(in: room, typeSize: typeSize)
@@ -251,17 +258,20 @@ struct FamilyTableTests {
     /// A name that is one word is on one line, or everyone is in the list instead.
     @Test(arguments: ["Christopher", "Muhammad", "Alexander", "Bartholomew", "Maximilian", "Charlotte"])
     func noNameIsBrokenBetweenLetters(name: String) throws {
+        var checked = 0
         for (window, count) in Self.windows.map({ ($0, 4) }) + [(CGSize(width: 402, height: 874), 7)] {
             for typeSize in [DynamicTypeSize.small, .large, .xLarge, .xxxLarge] {
                 let people = [DraftPerson(name: name)] + Array(repeating: DraftPerson(name: "Jo"), count: count - 1)
                 let laid = try lay(people, in: window, typeSize: typeSize)
                 guard laid.hasRoom else { continue }
+                checked += 1
                 #expect(
                     laid.frames[0].height == laid.frames[1].height,
                     "\(laid.frames[0]) with \(count) on \(window) at \(typeSize)"
                 )
             }
         }
+        #expect(checked > 0, "\(name) had a place nowhere, so nothing was checked")
     }
 
     /// A long name has smaller plates before it puts everyone in a list. Smaller plates can have

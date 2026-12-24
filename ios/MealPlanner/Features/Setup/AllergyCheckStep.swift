@@ -57,7 +57,8 @@ struct AllergyCheckStep: View {
     private func finish() {
         Task {
             if await model.finish() {
-                Haptics.success()
+                // Not when the server kept another family, which is about to be said.
+                if !model.hasNotice { Haptics.success() }
             } else {
                 announce(model.error)
             }

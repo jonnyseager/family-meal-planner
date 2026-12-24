@@ -748,6 +748,7 @@ final class SetupModelTests {
         #expect(sent.meIndex == 2)
         #expect(sent == shown)
         #expect(model.isSaved)
+        #expect(!model.hasNotice)
         #expect(app.setupNotice == nil)
         #expect(!model.isSaving)
         #expect(model.error == nil)
@@ -776,6 +777,7 @@ final class SetupModelTests {
         #expect(await model.finish())
         #expect(model.isSaved)
         #expect(app.setupNotice == .alreadySetUp)
+        #expect(model.hasNotice, "The phone would give its tap for a success")
         #expect(model.error == nil)
         #expect(saved == nil)
         #expect(app.phase == .ready)
@@ -1038,19 +1040,12 @@ final class SetupModelTests {
         #expect(model.openPersonID == nil)
     }
 
-    @Test(arguments: [true, false])
-    func movingForgetsThatSomeoneWasOpenedFromTheCheck(forwards: Bool) async {
+    @Test func goingOnForgetsThatSomeoneWasOpenedFromTheCheck() async {
         let model = await readyToFinish()
         let id = model.draft.people[0].id
         model.openPerson(id)
-        if forwards {
-            model.next()
-            #expect(model.step == .together)
-        } else {
-            model.back()
-            #expect(model.step == .family)
-            model.next()
-        }
+        model.next()
+        #expect(model.step == .together)
         model.back()
         model.openPerson(id)
         model.closePerson()

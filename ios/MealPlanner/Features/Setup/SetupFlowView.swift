@@ -77,11 +77,13 @@ struct SetupFlowView: View {
             if let people = $1 { settledPeople = people }
         }
         // A new step, or someone's details, is read from the top.
-        .onChange(of: [AnyHashable(model.step), AnyHashable(model.openPersonID)]) {
-            scroll.scrollTo(edge: .top)
-        }
+        .onChange(of: place) { scroll.scrollTo(edge: .top) }
         .tableScene(.setup)
+        .modifier(DoubleTapGuard(place: place))
     }
+
+    /// The step, and whose details are open.
+    private var place: [AnyHashable] { [model.step, model.openPersonID] }
 
     private var isPersonOpen: Bool { model.openPersonID != nil }
 
@@ -118,10 +120,7 @@ struct SetupFlowView: View {
         .overlay(alignment: .top) {
             if !room.isCard, !isPersonOpen {
                 SetupBar(step: model.step, isOnCloth: true, isLocked: model.isLocked) { model.back() }
-                    .accessibilitySortPriority(ReadingOrder.barOnCloth)
-                    .padding(.horizontal, 20)
-                    .padding(.leading, room.windowButtons)
-                    .padding(.top, SetupBar.top)
+                    .onTheCloth(of: room)
             }
         }
     }
@@ -197,6 +196,33 @@ struct SetupFlowView: View {
     }
 }
 
+/// Ignores touches for a moment after `place` changes. Something else is under the finger by then, and
+/// the second touch of a double tap would choose it unseen: an allergy, or the switch that says everyone's
+/// have been checked. What VoiceOver or a keyboard activates doesn't go by touch, so that still works.
+struct DoubleTapGuard: ViewModifier {
+    /// Longer than there is between the touches of a double tap.
+    static let pause = Duration.milliseconds(400)
+
+    let place: [AnyHashable]
+    /// Tests make it long, to see it start again.
+    var pause = Self.pause
+    /// How many changes there have been, and the last one that is over.
+    @State private var change = 0
+    @State private var settled = 0
+
+    func body(content: Content) -> some View {
+        content
+            .allowsHitTesting(settled == change)
+            .onChange(of: place) { change += 1 }
+            // Another change starts it again. So does coming back to a screen that had gone.
+            .task(id: change) {
+                let waitedFor = change
+                try? await Task.sleep(for: pause)
+                if !Task.isCancelled { settled = waitedFor }
+            }
+    }
+}
+
 /// How far through setup, and the way back from the second step on.
 struct SetupBar: View {
     /// To look at. "Back" can be tapped above and below it.
@@ -216,12 +242,24 @@ struct SetupBar: View {
             .padding(.horizontal, isOnCloth ? Space.m : 0)
             .frame(height: Self.height)
             .background(isOnCloth ? Palette.background : .clear, in: .capsule)
+            // Each has its own. On the whole bar it would stretch the dots over "Back" for VoiceOver.
+            .accessibilitySortPriority(readingPriority)
             // Out of the way of "Back" in large text.
             .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .trailing : .center)
             .frame(height: Self.height)
             .overlay(alignment: typeSize.isAccessibilitySize && isOnCloth ? .topLeading : .leading) {
-                if step != .family { backButton }
+                if step != .family { backButton.accessibilitySortPriority(readingPriority) }
             }
+    }
+
+    /// Before the table when it is on it. On a card it is read with the words.
+    private var readingPriority: Double { isOnCloth ? ReadingOrder.barOnCloth : 0 }
+
+    /// In from the sides, and clear of the window's own buttons.
+    func onTheCloth(of room: SetupRoom) -> some View {
+        padding(.horizontal, 20)
+            .padding(.leading, room.windowButtons)
+            .padding(.top, Self.top)
     }
 
     private var backButton: some View {

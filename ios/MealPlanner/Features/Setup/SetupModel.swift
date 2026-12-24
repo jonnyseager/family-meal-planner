@@ -205,6 +205,9 @@ final class SetupModel {
     /// "Plan my week" can be tapped. Once saved it only reads the household, whatever is on screen.
     var canFinish: Bool { !isSaving && step == .confirm && (isSaved || canContinue) }
 
+    /// The app has something to say about how setup ended: not every answer given here was kept.
+    var hasNotice: Bool { app.setupNotice != nil }
+
     /// Sends the family. True once it has been and the app has moved on. Once the server has it,
     /// calling again only reads the household.
     func finish() async -> Bool {
@@ -230,7 +233,6 @@ final class SetupModel {
                 }
                 // What it holds may not be what was on screen, so the draft stays: `AppModel`
                 // says so as it throws it away, even if that is at the next launch.
-                guard !isSignedOut else { return false }
             }
             isSaved = true
         }

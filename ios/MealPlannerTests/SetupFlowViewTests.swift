@@ -166,6 +166,77 @@ final class SetupFlowViewTests {
         #expect(hasChosenChip(window) == isList)
     }
 
+    // MARK: Double taps
+
+    /// The second touch of a double tap is lost, whatever the first one changed, and the next is not.
+    @Test func touchesAreIgnoredForAMomentAfterEveryChange() async throws {
+        let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam"), DraftPerson(name: "Leo")]))
+        let window = try host(SetupFlowView(model: model), size: CGSize(width: 400, height: 800))
+        defer { window.isHidden = true }
+        try await layOut(window)
+        #expect(takesTouches(window))
+        let leo = model.draft.people[1].id
+        let changes: [(String, () -> Void)] = [
+            ("opening someone", { model.openPerson(leo) }), ("Done", { model.closePerson() }),
+            ("going on", { model.next() }), ("going back", { model.back() }),
+        ]
+        for (change, make) in changes {
+            make()
+            #expect(try await touches(window, are: false), "Not ignored after \(change)")
+            #expect(try await touches(window, are: true), "Ignored for ever after \(change)")
+        }
+    }
+
+    /// A second change starts the wait again, and a screen that goes and comes back does not stay without
+    /// touches.
+    @Test func theWaitStartsAgainAndAlwaysEnds() async throws {
+        let place = Place()
+        let window = try host(Guarded(place: place), size: CGSize(width: 400, height: 800))
+        defer { window.isHidden = true }
+        try await layOut(window)
+        #expect(takesTouches(window))
+        place.number = 1
+        try await Task.sleep(for: .seconds(2))
+        #expect(!takesTouches(window))
+        place.number = 2
+        try await Task.sleep(for: .seconds(2))
+        #expect(!takesTouches(window), "The wait after the first change ended the second's")
+
+        let screen = window.rootViewController
+        window.rootViewController = UIViewController()
+        try await Task.sleep(for: .milliseconds(300))
+        window.rootViewController = screen
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .seconds(4))
+        #expect(takesTouches(window), "It never takes touches again")
+    }
+
+    @Observable
+    final class Place { var number = 0 }
+
+    private struct Guarded: View {
+        let place: Place
+
+        var body: some View {
+            ScrollView { Color.red.frame(height: 2000) }
+                .modifier(DoubleTapGuard(place: [place.number], pause: .seconds(3)))
+        }
+    }
+
+    /// Waits for touches to be taken, or not to be.
+    private func touches(_ window: UIWindow, are wanted: Bool) async throws -> Bool {
+        for _ in 0..<200 where takesTouches(window) != wanted { try await Task.sleep(for: .milliseconds(10)) }
+        return takesTouches(window) == wanted
+    }
+
+    /// Whether a touch in the middle of the window gets as far as what scrolls there.
+    private func takesTouches(_ window: UIWindow) -> Bool {
+        window.layoutIfNeeded()
+        var view = window.hitTest(CGPoint(x: window.bounds.midX, y: window.bounds.midY), with: nil)
+        while let now = view, !(now is UIScrollView) { view = now.superview }
+        return view != nil
+    }
+
     /// Setup for a signed-in adult whose household has nobody in it yet, with these answers left over.
     private func model(for draft: SetupDraft?) async throws -> SetupModel {
         draft?.save(to: defaults)
