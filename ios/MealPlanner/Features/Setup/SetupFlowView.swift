@@ -17,6 +17,8 @@ struct SetupFlowView: View {
     /// Their widest word. Measured all the time, as a new text size or window can come at any time.
     @State private var settledWords: [SetupPlace.Lettering: CGFloat] = [:]
     @State private var scroll = ScrollPosition(edge: .top)
+    /// What 100 points of a meal's name come to in this text size.
+    @ScaledMetric(relativeTo: .title) private var scaledHundred: CGFloat = 100
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -38,7 +40,7 @@ struct SetupFlowView: View {
 
     var body: some View {
         GeometryReader { space in
-            let room = measured ?? SetupRoom(inside: space.size, safeArea: space.safeAreaInsets)
+            let room = measured ?? SetupRoom(space)
             let keyboardIsUp = space.size.height < room.inside.height - 1
             let count = model.draft.people.count
             let words = isPersonOpen ? settledWords : widestWords
@@ -68,9 +70,7 @@ struct SetupFlowView: View {
         }
         .background {
             Color.clear
-                .onGeometryChange(for: SetupRoom.self) {
-                    SetupRoom(inside: $0.size, safeArea: $0.safeAreaInsets)
-                } action: { measured = $0 }
+                .onGeometryChange(for: SetupRoom.self) { SetupRoom($0) } action: { measured = $0 }
                 .ignoresSafeArea(.keyboard)
         }
         .onChange(of: isPersonOpen ? nil : model.draft.people) {
@@ -119,6 +119,7 @@ struct SetupFlowView: View {
             if !room.isCard, !isPersonOpen {
                 SetupBar(step: model.step, isOnCloth: true, isLocked: model.isLocked) { model.back() }
                     .padding(.horizontal, 20)
+                    .padding(.leading, room.windowButtons)
                     .padding(.top, SetupBar.top)
             }
         }
@@ -126,10 +127,12 @@ struct SetupFlowView: View {
 
     /// Dishes only. At the accessibility text sizes that is every step. Otherwise it is a step with
     /// everyone round the table when a word of someone's name is too wide for a place there, and the
-    /// meals when a card leaves too little room for all three.
+    /// meals when the window or a card leaves too little room for all three.
     private func isStrip(room: SetupRoom, hasPlaces: Bool) -> Bool {
         if typeSize.isAccessibilitySize { return true }
-        if model.step == .together { return !room.hasRoomForMeals }
+        if model.step == .together {
+            return !room.hasRoomForMeals(nameHeight: MealPlate.nameHeight(room.lettering) * scaledHundred / 100)
+        }
         return !hasPlaces
             && SetupTable.seatsFamily(on: model.step, isPersonOpen: isPersonOpen, isCard: room.isCard)
     }

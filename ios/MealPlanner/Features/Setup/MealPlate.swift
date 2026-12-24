@@ -18,8 +18,18 @@ struct MealPlate: View {
 
     /// A little larger than people's names on an iPhone, as drawn.
     static func nameFont(_ lettering: SetupPlace.Lettering) -> Font {
-        .custom("Rubik", size: lettering == .large ? 24 : 19, relativeTo: .title).weight(.semibold)
+        .custom("Rubik", size: nameSize(lettering), relativeTo: .title).weight(.semibold)
     }
+
+    nonisolated private static func nameSize(_ lettering: SetupPlace.Lettering) -> CGFloat {
+        lettering == .large ? 24 : 19
+    }
+
+    /// How tall a name's line is in the usual text size. A line of Rubik is 1.185 of its size.
+    nonisolated static func nameHeight(_ lettering: SetupPlace.Lettering) -> CGFloat { nameSize(lettering) * 1.185 }
+
+    /// Closer under a dish that is smaller than drawn, to stay clear of the one below.
+    nonisolated static func nameGap(diameter: CGFloat) -> CGFloat { min(Space.m, diameter * 0.08) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,8 +43,7 @@ struct MealPlate: View {
                     .font(Self.nameFont(lettering))
                     .foregroundStyle(Palette.ink)
                     .fixedSize()
-                    // Closer under a dish that is smaller than drawn, to stay clear of the one below.
-                    .padding(.top, min(Space.m, diameter * 0.08))
+                    .padding(.top, Self.nameGap(diameter: diameter))
             }
         }
         .frame(width: width)

@@ -150,10 +150,7 @@ struct SetupTable: View {
                 lay(.sandwich, 140 * room.scale, .at(room.point(78, 118))),
             ]
         case .cardBeside:
-            [
-                lay(.bolognese, 330, .at(CGPoint(x: 70, y: room.inside.height * 0.38))),
-                lay(.sandwich, 230, .at(CGPoint(x: -110, y: room.inside.height * 0.7))),
-            ]
+            room.dishesBesideCard.map { lay($0.dish, $0.diameter, .at($0.centre)) }
         case .cardUnder:
             [
                 lay(.bolognese, 260, .at(CGPoint(x: 140, y: 150))),
@@ -346,10 +343,25 @@ extension SetupRoom {
         )
     }
 
-    /// Whether every meal is on the table as a whole, with none of it off an edge or under a card.
-    /// Its name is inside the width it has for that, and its tick inside its ring's.
-    var hasRoomForMeals: Bool {
-        Meal.allCases.allSatisfy { meal in
+    /// What is on the table beside a card when everyone is in a list. In a small window the dishes are
+    /// smaller, so that neither is off the edge, under the card or on the other one.
+    var dishesBesideCard: [(dish: Dish, diameter: CGFloat, centre: CGPoint)] {
+        let scale = min(1, tableWidth / 470, inside.height / 700)
+        return [
+            (.bolognese, 330 * scale, CGPoint(x: 70 * scale, y: inside.height * 0.38)),
+            (.sandwich, 230 * scale, CGPoint(x: -110 * scale, y: inside.height * 0.7)),
+        ]
+    }
+
+    /// Whether every meal is on the table as a whole, with none of it off an edge or under a card, and
+    /// no name on the plate below it. A name is inside the width it has, and a tick inside its ring's.
+    func hasRoomForMeals(nameHeight: CGFloat) -> Bool {
+        let (breakfast, dinner) = (place(of: .breakfast), place(of: .dinner))
+        if case (.at(let above, _), .at(let below, _)) = (breakfast.spot, dinner.spot) {
+            let name = above.y + breakfast.diameter / 2 + MealPlate.nameGap(diameter: breakfast.diameter) + nameHeight
+            guard name + 2 <= below.y - dinner.diameter / 2 - MealPlate.ring else { return false }
+        }
+        return Meal.allCases.allSatisfy { meal in
             let place = place(of: meal)
             guard case .at(let centre, _) = place.spot else { return true }
             let width = max(place.width, place.diameter + 2 * MealPlate.ring)

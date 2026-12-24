@@ -151,6 +151,21 @@ final class SetupFlowViewTests {
         }
     }
 
+    /// Nor is there room in a narrow window that is short, which only an iPad has.
+    @Test(arguments: [
+        (UIContentSizeCategory.large, 450.0, true), (.large, 550, false),
+        (.extraExtraExtraLarge, 550, true), (.extraExtraExtraLarge, 650, false),
+    ])
+    func mealsAreChipsInAShortWindow(typeSize: UIContentSizeCategory, height: Double, isList: Bool) async throws {
+        let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam")]))
+        model.next()
+        let window = try host(SetupFlowView(model: model), size: CGSize(width: 500, height: height))
+        defer { window.isHidden = true }
+        window.traitOverrides.preferredContentSizeCategory = typeSize
+        try await layOut(window)
+        #expect(hasChosenChip(window) == isList)
+    }
+
     /// Setup for a signed-in adult whose household has nobody in it yet, with these answers left over.
     private func model(for draft: SetupDraft?) async throws -> SetupModel {
         draft?.save(to: defaults)

@@ -94,6 +94,8 @@ struct SetupRoom: Equatable {
     /// Inside the safe area.
     var inside: CGSize
     var safeArea: EdgeInsets
+    /// How far in the buttons of the window itself come at its top left. Only an iPad's can have them.
+    var windowButtons: CGFloat = 0
 
     /// The whole window.
     var screen: CGSize {
@@ -165,5 +167,14 @@ struct SetupRoom: Equatable {
         placeSizes(for: count, on: step).first {
             FamilyTable.hasRoom(for: widestWords[$0.lettering] ?? 0, size: $0, across: tableWidth)
         }
+    }
+}
+
+extension SetupRoom {
+    init(_ space: GeometryProxy) {
+        self.init(
+            inside: space.size, safeArea: space.safeAreaInsets,
+            windowButtons: space.containerCornerInsets.topLeading.width
+        )
     }
 }
