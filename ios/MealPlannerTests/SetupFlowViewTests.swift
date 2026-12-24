@@ -168,6 +168,28 @@ final class SetupFlowViewTests {
 
     // MARK: Double taps
 
+    /// A finger that came down before what is there was shown, or too soon after, was meant for something else.
+    @Test func whatMattersIsWhenTheFingerCameDown() {
+        let shown: TimeInterval = 1000
+        let settled = shown + DoubleTapGuard.pause
+        for tooSoon in [0, shown - 0.2, shown, shown + 0.2, settled.nextDown, settled] {
+            #expect(!DoubleTapGuard.counts(fingerDown: tooSoon, shown: shown), "At \(tooSoon)")
+        }
+        for later in [settled.nextUp, settled + 0.2, settled + 1000] {
+            #expect(DoubleTapGuard.counts(fingerDown: later, shown: shown), "At \(later)")
+        }
+    }
+
+    @Test func noTouchCountsUntilTheNewScreenIsShown() {
+        for time in [0, 1000, .greatestFiniteMagnitude] as [TimeInterval] {
+            #expect(!DoubleTapGuard.counts(fingerDown: time, shown: nil), "At \(time)")
+        }
+    }
+
+    @Test func whatIsThereFromTheStartCanBeTouchedAtOnce() {
+        #expect(DoubleTapGuard.counts(fingerDown: 0, shown: -.infinity))
+    }
+
     /// The second touch of a double tap is lost, whatever the first one changed, and the next is not.
     @Test func touchesAreIgnoredForAMomentAfterEveryChange() async throws {
         let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam"), DraftPerson(name: "Leo")]))
@@ -181,10 +203,23 @@ final class SetupFlowViewTests {
             ("going on", { model.next() }), ("going back", { model.back() }),
         ]
         for (change, make) in changes {
+            let before = now
             make()
-            #expect(try await touches(window, are: false), "Not ignored after \(change)")
-            #expect(try await touches(window, are: true), "Ignored for ever after \(change)")
+            #expect(!takesTouches(window), "Not ignored after \(change)")
+            #expect(try await takesTouchesInTheEnd(window), "Ignored for ever after \(change)")
+            #expect(now > before + DoubleTapGuard.pause, "Not ignored for long enough after \(change)")
+            #expect(!takesTouches(window, fingerDown: before), "A late touch gets through after \(change)")
+            #expect(!takesTouches(window, fingerDown: before + 0.2), "A late touch gets through after \(change)")
         }
+    }
+
+    /// Both touches can be waiting, and then the second is handled before the view knows of a change.
+    @Test func noTouchCountsOnceSomethingElseIsOnItsWay() {
+        let shield = TouchShield(place: [0])
+        shield.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        #expect(shield.hitTest(CGPoint(x: 200, y: 400), with: Touch(at: now)) == nil)
+        shield.latest = { [1] }
+        #expect(shield.hitTest(CGPoint(x: 200, y: 400), with: Touch(at: now)) === shield)
     }
 
     /// A second change starts the wait again, and a screen that goes and comes back does not stay without
@@ -196,19 +231,30 @@ final class SetupFlowViewTests {
         try await layOut(window)
         #expect(takesTouches(window))
         place.number = 1
-        try await Task.sleep(for: .seconds(2))
-        #expect(!takesTouches(window))
+        #expect(try await takesTouchesInTheEnd(window))
+        let afterTheFirst = now
+        #expect(takesTouches(window, fingerDown: afterTheFirst))
         place.number = 2
-        try await Task.sleep(for: .seconds(2))
-        #expect(!takesTouches(window), "The wait after the first change ended the second's")
+        #expect(try await takesTouchesInTheEnd(window))
+        #expect(!takesTouches(window, fingerDown: afterTheFirst), "Only the first change was waited for")
 
+        place.number = 3
         let screen = window.rootViewController
         window.rootViewController = UIViewController()
         try await Task.sleep(for: .milliseconds(300))
         window.rootViewController = screen
-        window.layoutIfNeeded()
-        try await Task.sleep(for: .seconds(4))
-        #expect(takesTouches(window), "It never takes touches again")
+        #expect(try await takesTouchesInTheEnd(window), "It never takes touches again")
+    }
+
+    /// To ask what is where is not a touch, so there is nothing to wait for.
+    @Test func whatIsThereCanBeFoundAtOnce() async throws {
+        let place = Place()
+        let window = try host(Guarded(place: place), size: CGSize(width: 400, height: 800))
+        defer { window.isHidden = true }
+        try await layOut(window)
+        place.number = 1
+        #expect(!takesTouches(window))
+        #expect(scrolls(window.hitTest(CGPoint(x: 200, y: 400), with: nil)))
     }
 
     @Observable
@@ -219,20 +265,37 @@ final class SetupFlowViewTests {
 
         var body: some View {
             ScrollView { Color.red.frame(height: 2000) }
-                .modifier(DoubleTapGuard(place: [place.number], pause: .seconds(3)))
+                .modifier(DoubleTapGuard { [place] in [place.number] })
         }
     }
 
-    /// Waits for touches to be taken, or not to be.
-    private func touches(_ window: UIWindow, are wanted: Bool) async throws -> Bool {
-        for _ in 0..<200 where takesTouches(window) != wanted { try await Task.sleep(for: .milliseconds(10)) }
-        return takesTouches(window) == wanted
+    /// A finger that came down when it says.
+    private final class Touch: UIEvent {
+        private let time: TimeInterval
+        init(at time: TimeInterval) { self.time = time }
+        override var type: UIEvent.EventType { .touches }
+        override var timestamp: TimeInterval { time }
     }
 
-    /// Whether a touch in the middle of the window gets as far as what scrolls there.
-    private func takesTouches(_ window: UIWindow) -> Bool {
+    /// In seconds since the device started, as touches are.
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// Waits for a finger that comes down now to be felt.
+    private func takesTouchesInTheEnd(_ window: UIWindow) async throws -> Bool {
+        for _ in 0..<200 where !takesTouches(window) { try await Task.sleep(for: .milliseconds(10)) }
+        return takesTouches(window)
+    }
+
+    /// Whether a touch in the middle of the window gets as far as what scrolls there. The finger came down
+    /// now, unless it says.
+    private func takesTouches(_ window: UIWindow, fingerDown: TimeInterval? = nil) -> Bool {
         window.layoutIfNeeded()
-        var view = window.hitTest(CGPoint(x: window.bounds.midX, y: window.bounds.midY), with: nil)
+        let middle = CGPoint(x: window.bounds.midX, y: window.bounds.midY)
+        return scrolls(window.hitTest(middle, with: Touch(at: fingerDown ?? now)))
+    }
+
+    private func scrolls(_ found: UIView?) -> Bool {
+        var view = found
         while let now = view, !(now is UIScrollView) { view = now.superview }
         return view != nil
     }

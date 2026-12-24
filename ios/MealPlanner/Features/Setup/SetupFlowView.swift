@@ -77,9 +77,14 @@ struct SetupFlowView: View {
             if let people = $1 { settledPeople = people }
         }
         // A new step, or someone's details, is read from the top.
-        .onChange(of: place) { scroll.scrollTo(edge: .top) }
+        .onChange(of: place) {
+            scroll.scrollTo(edge: .top)
+            #if DEBUG
+            SlowPhone.screenChanged()
+            #endif
+        }
         .tableScene(.setup)
-        .modifier(DoubleTapGuard(place: place))
+        .modifier(DoubleTapGuard { [model] in [model.step, model.openPersonID] })
     }
 
     /// The step, and whose details are open.
@@ -193,33 +198,6 @@ struct SetupFlowView: View {
             case .confirm: AllergyCheckStep(model: model)
             }
         }
-    }
-}
-
-/// Ignores touches for a moment after `place` changes. Something else is under the finger by then, and
-/// the second touch of a double tap would choose it unseen: an allergy, or the switch that says everyone's
-/// have been checked. What VoiceOver or a keyboard activates doesn't go by touch, so that still works.
-struct DoubleTapGuard: ViewModifier {
-    /// Longer than there is between the touches of a double tap.
-    static let pause = Duration.milliseconds(400)
-
-    let place: [AnyHashable]
-    /// Tests make it long, to see it start again.
-    var pause = Self.pause
-    /// How many changes there have been, and the last one that is over.
-    @State private var change = 0
-    @State private var settled = 0
-
-    func body(content: Content) -> some View {
-        content
-            .allowsHitTesting(settled == change)
-            .onChange(of: place) { change += 1 }
-            // Another change starts it again. So does coming back to a screen that had gone.
-            .task(id: change) {
-                let waitedFor = change
-                try? await Task.sleep(for: pause)
-                if !Task.isCancelled { settled = waitedFor }
-            }
     }
 }
 

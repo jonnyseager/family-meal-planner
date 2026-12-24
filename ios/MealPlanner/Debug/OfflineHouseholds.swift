@@ -31,6 +31,8 @@ import notify
 /// (4 to 6, nuts) and Mia (toddler, dairy); `five` adds Ivy (7 to 10); `nine` adds Noah (11 to 14,
 /// gluten and sesame), Grandma, Grandad and Rose (toddler); `longname` is Sam (me) and
 /// Christopherson.
+///
+/// `-slowScreens` makes setup as slow as an old phone when a new screen comes up, see `SlowPhone`.
 @MainActor
 func offlineModel(arguments: [String]) -> AppModel? {
     let flag = arguments.firstIndex(of: "-signedIn")
@@ -38,6 +40,7 @@ func offlineModel(arguments: [String]) -> AppModel? {
     let isSignedOut = arguments.contains("-signedOut")
     // UI tests pass their own arguments, and the gallery needs no backend.
     guard scenario != nil || isSignedOut || arguments.contains("-gallery") else { return nil }
+    SlowPhone.listen(arguments: arguments)
     let suite = "offline"
     guard let defaults = UserDefaults(suiteName: suite) else { fatalError("No offline defaults") }
     if !arguments.contains("-keepsAnswers") { defaults.removePersistentDomain(forName: suite) }

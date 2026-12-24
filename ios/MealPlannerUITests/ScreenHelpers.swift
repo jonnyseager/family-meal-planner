@@ -302,8 +302,11 @@ extension XCTestCase {
     /// Two touches a fifth of a second apart, as someone who double taps by habit makes them. XCTest's
     /// own calls can't: between two `tap()`s it waits for the app to be still, and the second touch of a
     /// `doubleTap()` goes down in the instant that the first lifts, before the app has done anything.
+    /// - Parameter whileBusy: Whether the app is held up first, so that both are waiting when it gets to them.
     @MainActor
-    func touchTwice(_ element: XCUIElement, at spot: CGVector, in app: XCUIApplication) throws {
+    func touchTwice(
+        _ element: XCUIElement, at spot: CGVector, in app: XCUIApplication, whileBusy: Bool = false
+    ) throws {
         func make(_ name: String) throws -> any TouchMaker {
             let kind = try XCTUnwrap(NSClassFromString(name), "This Xcode has no \(name)") as AnyObject
             let new = try XCTUnwrap(kind.perform(NSSelectorFromString("alloc")))
@@ -324,6 +327,7 @@ extension XCTestCase {
             unsafeBitCast(touch, to: (any TouchMaker).self).lift(at: end)
             record.add(touch)
         }
+        if whileBusy { notify_post("uk.familymealplanner.offline.busy") }
         try record.send()
     }
 

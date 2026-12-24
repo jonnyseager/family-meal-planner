@@ -3,6 +3,7 @@ import XCTest
 /// Family setup, keeping a picture of each screen. `-setupDraft` gives it a family to start with.
 final class SetupFlowTests: XCTestCase {
     private let title = "Let's set up your family"
+    private let whichMeals = "Which meals do you usually eat together?"
     private let largest = "UICTContentSizeCategoryAccessibilityXXXL"
 
     /// Who each `-setupDraft` has, as VoiceOver hears them.
@@ -599,19 +600,52 @@ final class SetupFlowTests: XCTestCase {
     /// "Next" is where "That's everyone" was.
     @MainActor
     func testADoubleTapGoesOnByOneStep() throws {
-        let app = open("four", appearance: .light)
-        reveal(app.buttons["That's everyone"], in: app)
-        try touchTwice(app.buttons["That's everyone"], at: CGVector(dx: 0.5, dy: 0.5), in: app)
+        try goOnByOneStep(in: open("four", appearance: .light))
+    }
+
+    /// Both touches can be waiting when the app gets to them, and then the second comes before the new step.
+    @MainActor
+    func testADoubleTapGoesOnByOneStepWhenThePhoneIsBusy() throws {
+        try goOnByOneStep(in: open("four", appearance: .light), whileBusy: true)
+    }
+
+    /// Or the second is handled long after the new step came up, though the finger came down before it. The
+    /// same going back.
+    @MainActor
+    func testADoubleTapGoesOnByOneStepWhenScreensAreSlow() throws {
+        let app = open("four", appearance: .light, arguments: ["-slowScreens"])
+        try goOnByOneStep(in: app)
+        goOn(to: "On school and work days, who's out at lunchtime?", in: app)
+        try touchTwice(app.buttons["Back"], at: CGVector(dx: 0.5, dy: 0.5), in: app)
+        XCTAssertTrue(app.staticTexts[whichMeals].waitForExistence(timeout: 5), "It went back past the meals")
+        _ = waitUntilStill(app.staticTexts[whichMeals])
+        XCTAssertTrue(app.staticTexts[whichMeals].exists, "It went back past the meals")
+    }
+
+    @MainActor
+    private func goOnByOneStep(in app: XCUIApplication, whileBusy: Bool = false) throws {
+        let everyone = app.buttons["That's everyone"]
+        reveal(everyone, in: app)
+        try touchTwice(everyone, at: CGVector(dx: 0.5, dy: 0.5), in: app, whileBusy: whileBusy)
         XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 5))
         _ = waitUntilStill(app.buttons["Next"])
-        XCTAssertTrue(app.staticTexts["Which meals do you usually eat together?"].exists, "It went past the meals")
+        XCTAssertTrue(app.staticTexts[whichMeals].exists, "It went past the meals")
     }
 
     /// Someone's allergies come up where the check's rows were, so the second touch of a double tap must
     /// not reach them.
     @MainActor
     func testADoubleTapOnTheCheckOnlyOpensSomeone() throws {
-        let app = open("four", appearance: .light)
+        try openOnlySomeone(in: open("four", appearance: .light))
+    }
+
+    @MainActor
+    func testADoubleTapOnTheCheckOnlyOpensSomeoneWhenScreensAreSlow() throws {
+        try openOnlySomeone(in: open("four", appearance: .light, arguments: ["-slowScreens"]))
+    }
+
+    @MainActor
+    private func openOnlySomeone(in app: XCUIApplication) throws {
         answerTheRest(in: app)
         let leo = app.buttons["Leo, allergies: nuts"]
         // On an iPhone, where "Nuts", "Sesame" and "Soy" come up.
@@ -637,35 +671,42 @@ final class SetupFlowTests: XCTestCase {
     /// switch comes up where "Done" was with six people, and with nine a row does.
     @MainActor
     func testADoubleTapOnDoneOnlyGoesBackToTheCheck() throws {
-        for (who, isJoinedByBo) in [("five", true), ("nine", false)] {
-            let app = open(who, appearance: .light)
-            if isJoinedByBo {
-                app.buttons["Add a person"].tap()
-                XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 5))
-                _ = waitUntilStill(app.textFields["Name"])
-                type("Bo", into: app.textFields["Name"], in: app)
-                reveal(done(in: app), in: app)
-                done(in: app).tap()
-                XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
-                _ = waitUntilStill(app.staticTexts[title])
-            }
-            answerTheRest(in: app)
-            let leo = app.buttons["Leo, allergies: nuts"]
-            reveal(leo, in: app)
-            leo.tap()
-            XCTAssertTrue(app.buttons["Remove Leo"].waitForExistence(timeout: 5))
-            _ = waitUntilStill(done(in: app))
-            reveal(done(in: app), in: app)
-            // The upper half, which is where the switch comes up.
-            try touchTwice(done(in: app), at: CGVector(dx: 0.8, dy: 0.25), in: app)
-            XCTAssertTrue(app.staticTexts[check].waitForExistence(timeout: 5), "Someone else was opened")
-            _ = waitUntilStill(app.staticTexts[check])
-            XCTAssertTrue(app.staticTexts[check].exists, "Someone else was opened")
-            XCTAssertEqual(app.switches[checked].value as? String, "0", "It says they have checked")
-            // Touches are felt again.
-            tick(in: app)
-            app.terminate()
-        }
+        let five = open("five", appearance: .light)
+        five.buttons["Add a person"].tap()
+        XCTAssertTrue(five.textFields["Name"].waitForExistence(timeout: 5))
+        _ = waitUntilStill(five.textFields["Name"])
+        type("Bo", into: five.textFields["Name"], in: five)
+        reveal(done(in: five), in: five)
+        done(in: five).tap()
+        XCTAssertTrue(five.staticTexts[title].waitForExistence(timeout: 5))
+        _ = waitUntilStill(five.staticTexts[title])
+        try onlyGoBackToTheCheck(in: five)
+        five.terminate()
+        try onlyGoBackToTheCheck(in: open("nine", appearance: .light))
+    }
+
+    @MainActor
+    func testADoubleTapOnDoneOnlyGoesBackToTheCheckWhenScreensAreSlow() throws {
+        try onlyGoBackToTheCheck(in: open("nine", appearance: .light, arguments: ["-slowScreens"]))
+    }
+
+    @MainActor
+    private func onlyGoBackToTheCheck(in app: XCUIApplication) throws {
+        answerTheRest(in: app)
+        let leo = app.buttons["Leo, allergies: nuts"]
+        reveal(leo, in: app)
+        leo.tap()
+        XCTAssertTrue(app.buttons["Remove Leo"].waitForExistence(timeout: 5))
+        _ = waitUntilStill(done(in: app))
+        reveal(done(in: app), in: app)
+        // The upper half, which is where the switch comes up.
+        try touchTwice(done(in: app), at: CGVector(dx: 0.8, dy: 0.25), in: app)
+        XCTAssertTrue(app.staticTexts[check].waitForExistence(timeout: 5), "Someone else was opened")
+        _ = waitUntilStill(app.staticTexts[check])
+        XCTAssertTrue(app.staticTexts[check].exists, "Someone else was opened")
+        XCTAssertEqual(app.switches[checked].value as? String, "0", "It says they have checked")
+        // Touches are felt again.
+        tick(in: app)
     }
 
     /// The offline service counts the sends, with any still held. The first one fails, so that the
@@ -1088,9 +1129,12 @@ final class SetupFlowTests: XCTestCase {
 
     @MainActor
     private func open(
-        _ who: String, appearance: XCUIDevice.Appearance, contentSize: String? = nil, scenario: String = "setup"
+        _ who: String, appearance: XCUIDevice.Appearance, contentSize: String? = nil, scenario: String = "setup",
+        arguments: [String] = []
     ) -> XCUIApplication {
-        let app = launch(["-signedIn", scenario, "-setupDraft", who], appearance: appearance, contentSize: contentSize)
+        let app = launch(
+            ["-signedIn", scenario, "-setupDraft", who] + arguments, appearance: appearance, contentSize: contentSize
+        )
         let heading = app.staticTexts[title]
         XCTAssertTrue(heading.waitForExistence(timeout: 10))
         // With a big family on a small screen the title starts below it, but Sam does not.
