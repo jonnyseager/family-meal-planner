@@ -31,5 +31,11 @@ Turn that off, restart the simulator, and put it back to `true` afterwards:
     xcrun simctl spawn <device> defaults write com.apple.keyboard.preferences \
       AutomaticMinimizationEnabled -bool false
 
+Debug builds also run with no server and no account, for tests and for a look at a screen: launch
+with `-signedOut`, or `-signedIn setup` and `-setupDraft four` for family setup with a family of four
+at the table. `MealPlanner/Debug/OfflineHouseholds.swift` lists every scenario and family, with
+`-keepsAnswers` and `-holdCalls`. None of it is in a Release build. To run the family setup tests on
+an iPad on its side, put `TEST_RUNNER_ON_ITS_SIDE=1` before `xcodebuild test`.
+
 Debug builds talk to the `ios-dev` Supabase branch. Release builds use production.
 Settings live in `ios/Config/*.xcconfig`; publishable keys are public by design.
