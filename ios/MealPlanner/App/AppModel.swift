@@ -45,6 +45,8 @@ final class AppModel {
     private var latestRefresh = 0
     /// The adult has asked to sign out, and the session has not ended yet.
     private var isSigningOutByChoice = false
+    /// The leave this session is waiting for.
+    private var leaving: Task<Void, any Error>?
 
     init(auth: AuthServicing, households: HouseholdServicing, defaults: UserDefaults = .standard) {
         self.auth = auth
@@ -123,14 +125,36 @@ final class AppModel {
 
     /// Takes this adult out of the household. They chose to go, so what they had answered goes too
     /// and nothing is said about it. If it fails, nothing has changed.
+    ///
+    /// One at a time: a second call while one is waiting sends nothing. It joins the first, so it
+    /// returns or throws as that one does.
     func leaveHousehold() async throws {
-        let signOutsBefore = signOutCount
+        if let leaving { return try await leaving.value }
+        let (left, signOutsBefore) = (household?.id, signOutCount)
+        let task = Task { try await leave(left, signOutsBefore: signOutsBefore) }
+        leaving = task
+        try await task.value
+    }
+
+    private func leave(_ left: UUID?, signOutsBefore: Int) async throws {
+        // A sign-out has already done this, and by now it may be the next session's.
+        defer { if signOutCount == signOutsBefore { leaving = nil } }
         try await households.leave()
-        // Signed out while waiting: what is here now is not this household's, and a notice may be owed.
-        guard signOutCount == signOutsBefore else { return }
+        guard signOutCount == signOutsBefore else {
+            // Signed out while waiting, so what is here is not this leave's to clear. But if the same
+            // adult is back, their household may have been read before they were out of it.
+            await refresh()
+            return
+        }
+        // A read can show that they are out before this reply comes. If they are in another
+        // household by now, it stays, and so do the answers begun in it.
+        guard household == nil || household?.id == left else { return }
+        clearSetup()
+        showsAlreadyInHousehold = false
+        // Here too a read was first, and one begun since may be about the household they join next.
+        guard household != nil else { return }
         // The answer to a read begun before now would bring the household back.
         latestRefresh += 1
-        clearSetup()
         household = nil
         isLoaded = true
         loadError = nil
@@ -153,6 +177,7 @@ final class AppModel {
         if signedIn == true {
             latestRefresh += 1
             signOutCount += 1
+            leaving = nil
             household = nil
             isLoaded = false
             loadError = nil

@@ -348,6 +348,191 @@ struct AppModelTests {
         await eventually { app.phase == .needsHousehold }
     }
 
+    // MARK: Leaving on a slow connection
+
+    private func timesAskedToLeave() async -> Int {
+        await households.calls.count(where: { $0 == .leave })
+    }
+
+    /// Asks to leave, and waits until the server has been asked. From here on nothing is answered
+    /// until the test does.
+    private func beginLeaving() async -> Task<Void, any Error> {
+        let before = await timesAskedToLeave()
+        await households.hold()
+        let app = app
+        let leave = Task { try await app.leaveHousehold() }
+        await eventually { await timesAskedToLeave() == before + 1 }
+        return leave
+    }
+
+    /// Reads the household while everything is held, and gives this answer.
+    private func read(_ answer: HouseholdSummary?) async {
+        let index = await households.heldCurrent
+        let app = app
+        let read = Task { await app.refresh() }
+        await eventually { await households.heldCurrent == index + 1 }
+        await households.resolveCurrent(index, with: .success(answer))
+        await read.value
+    }
+
+    @Test(arguments: [false, true])
+    func aSecondLeaveSendsNothingAndEndsAsTheFirstDoes(fails: Bool) async {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        if fails { await households.fail(action: ServiceError.offline) }
+        let app = app
+        let first = await beginLeaving()
+        let second = Task { try await app.leaveHousehold() }
+        await settle()
+        #expect(await timesAskedToLeave() == 1)
+        await households.release()
+        for leave in [first, second] {
+            if fails {
+                await #expect(throws: ServiceError.offline) { try await leave.value }
+            } else {
+                await #expect(throws: Never.self) { try await leave.value }
+            }
+        }
+        #expect(app.phase == (fails ? .ready : .needsHousehold))
+    }
+
+    @Test func aLeaveThatFailedCanBeTriedAgain() async throws {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        await households.fail(action: ServiceError.offline)
+        await #expect(throws: ServiceError.offline) { try await app.leaveHousehold() }
+        await households.fail(action: nil)
+        try await app.leaveHousehold()
+        #expect(await timesAskedToLeave() == 2)
+        #expect(app.phase == .needsHousehold)
+    }
+
+    /// Asked twice, the first reply comes, and answers are begun in a new household.
+    @Test func aSecondLeaveDoesNotReachTheNextHousehold() async throws {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        let app = app
+        let first = await beginLeaving()
+        let second = Task { try await app.leaveHousehold() }
+        await settle()
+        await households.releaseFirst()
+        try await first.value
+        #expect(app.phase == .needsHousehold)
+        await read(summary(memberCount: 0))
+        #expect(app.phase == .setup)
+        leftOverDraft()
+        await households.release()
+        try await second.value
+        #expect(app.phase == .setup)
+        #expect(SetupDraft.isSaved(in: defaults))
+        #expect(await timesAskedToLeave() == 1)
+    }
+
+    /// Asked once. A read shows that they are out before the reply comes, and they start again.
+    @Test func aLateLeaveKeepsTheNextHouseholdAndItsAnswers() async throws {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        let leave = await beginLeaving()
+        await read(nil)
+        #expect(app.phase == .needsHousehold)
+        await read(summary(memberCount: 0))
+        #expect(app.phase == .setup)
+        leftOverDraft()
+        await households.release()
+        try await leave.value
+        #expect(app.phase == .setup)
+        #expect(SetupDraft.isSaved(in: defaults))
+    }
+
+    /// As above, but they have joined the next one and its first read is still on its way.
+    @Test func aLateLeaveDoesNotDropTheReadOfTheNextHousehold() async throws {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        let leave = await beginLeaving()
+        await read(nil)
+        app.joinedThisSession = true
+        let app = app
+        let read = Task { await app.refresh() }
+        await eventually { await households.heldCurrent == 2 }
+        await households.release()
+        try await leave.value
+        #expect(app.phase == .needsHousehold)
+        await households.resolveCurrent(1, with: .success(summary(memberCount: 2)))
+        await read.value
+        #expect(app.phase == .pickMe)
+    }
+
+    /// From setup part way through, and with a notice not yet read.
+    @Test(arguments: [0, 3])
+    func aLeaveSeenFirstByAReadStillClearsTheAnswers(memberCount: Int) async throws {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: memberCount), phase: memberCount == 0 ? .setup : .ready)
+        let leave = await beginLeaving()
+        await read(nil)
+        #expect(app.phase == .needsHousehold)
+        await households.release()
+        try await leave.value
+        #expect(app.phase == .needsHousehold)
+        #expect(!SetupDraft.isSaved(in: defaults))
+        #expect(app.setupNotice == nil)
+    }
+
+    /// Read before the server acted on the leave, the household they were in would stay on screen.
+    @Test func aLeaveThatEndsAfterSigningBackInReadsTheHouseholdAgain() async throws {
+        let household = summary(memberCount: 3)
+        await startSignedIn(household, phase: .ready)
+        let leave = await beginLeaving()
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        auth.send(true)
+        await eventually { await households.heldCurrent == 1 }
+        await households.resolveCurrent(0, with: .success(household))
+        await eventually { app.phase == .ready }
+        await households.release()
+        await eventually { await households.heldCurrent == 2 }
+        await households.resolveCurrent(1, with: .success(nil))
+        try await leave.value
+        #expect(app.phase == .needsHousehold)
+    }
+
+    /// One at a time is for each session. The old one neither holds up the new one nor ends its turn.
+    @Test func someoneElseCanLeaveWhileAnOldLeaveIsStillWaiting() async throws {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        let app = app
+        let old = await beginLeaving()
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        auth.send(true)
+        await eventually { await households.heldCurrent == 1 }
+        let theirs = summary(memberCount: 2)
+        await households.resolveCurrent(0, with: .success(theirs))
+        await eventually { app.phase == .ready }
+        let new = await beginLeaving()
+
+        await households.releaseFirst()
+        await eventually { await households.heldCurrent == 2 }
+        await households.resolveCurrent(1, with: .success(theirs))
+        try await old.value
+        #expect(app.phase == .ready)
+        let again = Task { try await app.leaveHousehold() }
+        await settle()
+        #expect(await timesAskedToLeave() == 2)
+
+        await households.release()
+        try await new.value
+        try await again.value
+        #expect(app.phase == .needsHousehold)
+    }
+
+    /// Leaving to join a partner, they open the partner's link before the reply comes.
+    @Test(arguments: [false, true])
+    func leavingTakesBackThatTheyAreInAHousehold(aReadIsFirst: Bool) async throws {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        let leave = await beginLeaving()
+        app.handle(url: link)
+        #expect(app.showsAlreadyInHousehold)
+        if aReadIsFirst { await read(nil) }
+        await households.release()
+        try await leave.value
+        #expect(app.phase == .needsHousehold)
+        #expect(!app.showsAlreadyInHousehold)
+    }
+
     // MARK: Invite links
 
     @Test func aLinkWithNoHouseholdKeepsTheCode() async {
@@ -1077,6 +1262,14 @@ actor FakeHouseholds: HouseholdServicing {
     func release() {
         heldActions.forEach { $0.resume() }
         heldActions = []
+    }
+    /// Lets go only the write that has waited longest.
+    func releaseFirst() {
+        guard !heldActions.isEmpty else {
+            Issue.record("No write is being held")
+            return
+        }
+        heldActions.removeFirst().resume()
     }
     func resolveCurrent(_ index: Int, with result: Result<HouseholdSummary?, any Error>) {
         guard currents.indices.contains(index), let held = currents[index] else {

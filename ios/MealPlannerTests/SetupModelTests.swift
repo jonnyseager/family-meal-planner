@@ -983,6 +983,18 @@ final class SetupModelTests {
         #expect(model.error == ServiceError.offline.message)
     }
 
+    // A read would take minutes to fail too, with "Saving" on screen and nothing to tap.
+    @Test(arguments: [URLError.Code.timedOut, .cannotConnectToHost])
+    func aSaveThatGetsNoAnswerSaysOfflineAndDoesNotReadAgain(code: URLError.Code) async {
+        let model = await readyToFinish()
+        await households.fail(action: URLError(code))
+        #expect(await model.finish() == false)
+        #expect(await households.calls == [.current, .finishSetup])
+        #expect(model.error == ServiceError.offline.message)
+        #expect(!model.isSaving)
+        #expect(saved == model.draft)
+    }
+
     enum Reply: CaseIterable {
         case worked, alreadySetUp, offline
 

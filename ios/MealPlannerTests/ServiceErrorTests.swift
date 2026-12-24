@@ -15,7 +15,7 @@ struct ServiceErrorTests {
     }
 
     @Test(arguments: [URLError.Code.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed,
-                      .cannotFindHost, .dnsLookupFailed])
+                      .cannotFindHost, .dnsLookupFailed, .timedOut, .cannotConnectToHost])
     func lostConnectionIsOffline(code: URLError.Code) {
         #expect(ServiceError.from(URLError(code)) == .offline)
     }
@@ -37,8 +37,8 @@ struct ServiceErrorTests {
         let error = ServiceError.from(PostgrestError(details: "private row", code: "23514", message: "bad_me"))
         #expect(error == .unexpected("23514 bad_me"))
         #expect(error.message == "Something went wrong. Try again.")
-        guard case .unexpected = ServiceError.from(URLError(.timedOut)) else {
-            Issue.record("a timeout should be unexpected")
+        guard case .unexpected = ServiceError.from(URLError(.badServerResponse)) else {
+            Issue.record("a bad answer should be unexpected")
             return
         }
     }

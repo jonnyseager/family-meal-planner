@@ -16,8 +16,10 @@ enum ServiceError: Error, Equatable {
     /// Carries the detail for debugging. It is never shown.
     case unexpected(String)
 
+    /// No answer from a slow connection is the same to a parent as having none.
     private static let offlineCodes: Set<URLError.Code> = [
         .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .cannotFindHost, .dnsLookupFailed,
+        .timedOut, .cannotConnectToHost,
     ]
 
     static func from(_ error: Error) -> ServiceError {
