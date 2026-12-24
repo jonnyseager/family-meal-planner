@@ -38,19 +38,32 @@ struct AllergyCheckStep: View {
         }
     }
 
+    /// All of the row is one button, and the system switch only what it looks like. As a control of its
+    /// own, now and then a touch on it did nothing at all. Why is not known.
     private var tick: some View {
-        Toggle(isOn: Binding(get: { model.allConfirmed }, set: { model.allConfirmed = $0 })) {
-            Text("I've checked everyone's allergies")
-                .font(.bodyText)
-                .foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.vertical, typeSize.isAccessibilitySize ? Space.m : 0)
-                // The words are as good as the switch, which is less than 44 tall.
-                .contentShape(.rect)
-                .onTapGesture { model.allConfirmed.toggle() }
+        let words = "I've checked everyone's allergies"
+        return Button {
+            // A system switch gives one by itself when it is touched.
+            Haptics.tap()
+            model.allConfirmed.toggle()
+        } label: {
+            Toggle(isOn: .constant(model.allConfirmed)) {
+                Text(words)
+                    .font(.bodyText)
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.vertical, typeSize.isAccessibilitySize ? Space.m : 0)
+            }
+            .tint(Palette.brand)
+            .allowsHitTesting(false)
+            .contentShape(.rect)
         }
-        .tint(Palette.brand)
+        .buttonStyle(PressStyle())
+        // To VoiceOver it is a switch, not a button with one in it.
+        .accessibilityRepresentation {
+            Toggle(words, isOn: Binding(get: { model.allConfirmed }, set: { model.allConfirmed = $0 }))
+        }
         .disabled(model.isLocked)
     }
 

@@ -565,14 +565,33 @@ final class SetupFlowTests: XCTestCase {
         bringOnScreen(row, in: app)
         XCTAssertGreaterThan(row.frame.height, usualHeight)
         capture("check-every-allergy", app: app, top: app.staticTexts[check], downTo: app.buttons["Plan my week"])
+    }
 
-        // The switch, and the words beside it, each turn it over once.
+    /// The words, the switch and all that is round them are one button. Each touch turns it over once.
+    @MainActor
+    func testTheSwitchTurnsOverFromAnywhereOnItsRow() {
+        let app = open("four", appearance: .light)
+        answerTheRest(in: app)
         let checked = app.switches[self.checked]
         reveal(checked, in: app)
-        checked.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -20, dy: 0)).tap()
-        waitForValue("1", in: checked)
-        checked.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 40, dy: 0)).tap()
-        waitForValue("0", in: checked)
+        let row = waitUntilStill(checked)
+        XCTAssertGreaterThanOrEqual(row.height, 44)
+        // What is drawn as the switch is at the end, 63 across and 28 tall.
+        let middle = row.maxX - 31
+        for (place, point) in [
+            ("the words", CGPoint(x: row.minX + 40, y: row.midY)),
+            ("the gap before the switch", CGPoint(x: row.maxX - 66, y: row.midY)),
+            ("the switch", CGPoint(x: middle, y: row.midY)),
+            ("above the switch", CGPoint(x: middle, y: row.minY + 3)),
+            ("below the switch", CGPoint(x: middle, y: row.maxY - 3)),
+        ] {
+            XCTContext.runActivity(named: "Touching \(place)") { _ in
+                for value in ["1", "0"] {
+                    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+                    waitForValue(value, in: checked)
+                }
+            }
+        }
     }
 
     // MARK: Double taps
