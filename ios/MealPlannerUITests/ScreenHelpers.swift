@@ -211,7 +211,7 @@ extension XCTestCase {
         return isPad ? top : top - 17
     }
 
-    /// Scrolls until the element can be tapped.
+    /// Scrolls until the element can be tapped, and clear of the home bar if the page goes that far.
     @MainActor
     func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         for direction in [true, false] {
@@ -220,6 +220,27 @@ extension XCTestCase {
             }
         }
         XCTAssertTrue(element.isHittable, "\(element) cannot be reached")
+        clearOfHomeBar(element, in: app)
+    }
+
+    /// `tap()` touches the middle of the part of an element that is on screen. Half off the bottom, that
+    /// is where the home bar is. One tap there did nothing, with the home bar fading in from the moment
+    /// of the touch. It has not been made to happen again.
+    @MainActor
+    private func clearOfHomeBar(_ element: XCUIElement, in app: XCUIApplication) {
+        let screen = app.frame
+        // None on an iPhone with a Home button, which is a much squatter one.
+        let isTall = max(screen.width, screen.height) > 2 * min(screen.width, screen.height)
+        let bar: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 20 : isTall ? 34 : 0
+        // Looked at afresh each time, as a drag now and then moves nothing. A few times at most: a page
+        // at its end stays where it is, and that is no failure.
+        for _ in 0..<3 {
+            let under = element.frame.intersection(screen).midY - (screen.maxY - bar)
+            guard under > 0 else { return }
+            // Further than it is under by, as the first points of a drag scroll nothing.
+            drag(app, up: true, distance: under + 40)
+            _ = waitUntilStill(element)
+        }
     }
 
     /// Drags down at least once, and until `top` is clear of the status bar.

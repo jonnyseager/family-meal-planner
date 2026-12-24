@@ -119,6 +119,7 @@ final class SetupFlowTests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Back"].exists)
         _ = waitUntilStill(done)
+        reveal(done, in: app)
         done.tap()
         XCTAssertTrue(app.buttons[nine[2]].waitForExistence(timeout: 5))
     }
@@ -346,6 +347,8 @@ final class SetupFlowTests: XCTestCase {
     @MainActor
     private func tap(_ sign: Sign, of stepper: XCUIElement, in app: XCUIApplication) {
         bringOnScreen(stepper, in: app)
+        // Wholly on screen, its line can still be down where the home bar is.
+        reveal(stepper, in: app)
         let frame = waitUntilStill(stepper)
         let isLarge = stepper.label == "Weekly food budget"
         // A line of its own is as tall as its buttons, which are 44 to 64. Two lines are taller.
