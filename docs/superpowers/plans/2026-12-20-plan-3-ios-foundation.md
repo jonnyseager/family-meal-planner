@@ -352,7 +352,7 @@ Screen copy:
 > - Use `setMe` for "This is me", never a binding to `isMe`: two people marked as me would block the first step with no reason shown.
 > - Disable every field while `isSaving`, and once `isSaved`: the model ignores changes then.
 > - Keep "Add a person" off the allergy check. A blank name there would be saved as "Someone".
-> - Until allergies can be seen and changed after setup (the Family tab), nobody can check what the server holds. Don't put the app in front of real families before then.
+> - Once the Family tab is built (Task 9), allergies can be seen after setup, but not changed until Plan 5. So real families wait for Plan 5, not for the Family tab: see "Before anyone outside uses the app" at the end of this plan.
 
 **Files:**
 - Create: `ios/MealPlanner/Features/Setup/SetupFlowView.swift`, `SetupModel.swift`, `FamilyStepView.swift`, `PersonEditor.swift`, `TogetherStepView.swift`, `LunchStepView.swift`, `SnacksStepView.swift`, `ShopStepView.swift`, `BudgetStepView.swift`, `ConfirmAllergiesView.swift`
@@ -406,6 +406,13 @@ Family tab (this plan's slice only): list of members with person chips, age band
 - Sign out: confirmation "Sign out of Meal Planner on this device?"
 - Leave household: confirmation "Leave this household? If you're the last adult in it, your family's data is deleted for good." Destructive style.
 
+> **What the final review of setup found**, 24 Dec 2026, for this task to put right:
+> 1. **A way out of setup.** Someone whose partner already has a household can tap "Start a new household" by mistake. From then on the app opens on setup every time, their partner's invite is refused ("You're already in a household."), and there is no way back: "Leave household" and "Sign out" are only in the Family tab, which they can't reach without making up a family. The first step of setup needs both. Where they go and how they look is for Jonny to approve before it is built. Leaving must also clear the answers kept on the phone, allergies included, or they would turn up in the next household: `AppModel.updatePhase` clears them only for `.pickMe`, `.ready` and sign-out.
+> 2. **After a failed save, read the household again.** When `SetupModel.finish()` fails with `.notSignedIn` or `.unexpected`, call `app.refresh()`. It signs out properly, or moves to the right screen. Without it the same message can come back for ever.
+> 3. **Never show "No allergies" when the allergies could not be read.** Say that they could not be read.
+> 4. **To consider, for Jonny:** once `members()` brings the allergies, what is saved can be compared with what was just given. "Your family was already set up" could then be kept for when they differ.
+> 5. **An emoji as a name has no automatic test**, only a picture. Add one when the plate next changes.
+
 - [ ] **Step 1: Write failing test:** `inviteMessage(code: "K7M2PQ")` contains `mealplanner://join/K7M2PQ`, contains "7 days", contains no "—".
 - [ ] **Step 2: Run.** FAIL. **Step 3: Implement.** **Step 4: Run.** PASS.
 - [ ] **Step 5: Manual end-to-end on `ios-dev`**, iPhone and iPad simulators, two email users: user 1 signs in, starts a household, sets up the family (2 adults, 2 children, one nut allergy), opens Invite, copies the code. User 2 on iPad opens the link with `simctl openurl`, joins, sees "Which of these is you?", picks the second adult, lands on the shell with the sidebar. User 2 signs out and back in: lands straight on the shell. Then force-quit test: a third user starts a household, quits the app at the Shop step, relaunches: back in setup with their answers kept.
@@ -440,3 +447,9 @@ Family tab (this plan's slice only): list of members with person chips, age band
 - **A joining adult picks which member they are**, or "I'm not on the list".
 - **Delete account** comes with Settings in Plan 5 (the backend function already exists). This plan has Sign out and Leave household.
 - **Offline cache and realtime** start in Plan 4 with Week and Shop. This plan needs a connection to sign in and set up.
+
+---
+
+## Before anyone outside uses the app
+
+- **Everything given in setup can be changed.** The first screen says "You can change anything later." After setup that is not true yet of names, ages, allergies, meals, snacks, supermarket or budget. The Family tab in Task 9 only shows the family. Changing it is Plan 5, so no real family uses the app before Plan 5 is done.
