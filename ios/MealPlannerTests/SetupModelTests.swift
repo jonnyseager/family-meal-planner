@@ -674,6 +674,36 @@ final class SetupModelTests {
         #expect(model.person(gone) == nil)
     }
 
+    /// A finger resting on one of their chips can lift just after another has tapped "Done".
+    @Test func whatIsChosenInSomeonesDetailsCountsOnlyWhileTheyAreOpen() async {
+        let model = await model()
+        walk(model, to: .confirm)
+        let me = model.draft.people[0].id
+        func choose() {
+            model.whileOpen(me) { model.edit(me) { $0.allergies.insert(.nuts) } }
+            model.whileOpen(me) { model.setMe(false, for: me) }
+        }
+        model.allConfirmed = true
+        let before = model.draft
+
+        model.openPerson(me)
+        model.closePerson()
+        choose()
+        #expect(model.draft == before, "Changed once closed")
+        #expect(model.allConfirmed)
+
+        model.openPerson(me)
+        model.addPerson()
+        let withSomeoneElseOpen = model.draft
+        choose()
+        #expect(model.draft == withSomeoneElseOpen, "Changed from someone else's details")
+
+        model.openPerson(me)
+        choose()
+        #expect(model.person(me)?.allergies == [.nuts])
+        #expect(model.person(me)?.isMe == false)
+    }
+
     @Test func aChildWhoWasMeIsNotMeOnceEdited() async {
         let model = await model()
         let me = model.draft.people[0].id

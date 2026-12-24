@@ -307,27 +307,45 @@ extension XCTestCase {
     func touchTwice(
         _ element: XCUIElement, at spot: CGVector, in app: XCUIApplication, whileBusy: Bool = false
     ) throws {
+        let point = element.coordinate(withNormalizedOffset: spot).screenPoint
+        // Time with no touch in it is left out, so one on the bare edge of the window fills it.
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.8))
+            .withOffset(CGVector(dx: 3, dy: 0)).screenPoint
+        if whileBusy { notify_post("uk.familymealplanner.offline.busy") }
+        try touch([(point, 0, 0.03), (edge, 0.035, 0.195), (point, 0.2, 0.23)])
+    }
+
+    /// A finger that rests on `first` while another taps `second`, and lifts after it. Both come down at
+    /// once: with one touch already down, XCTest also makes a later one as the first starts.
+    /// - Parameter lift: How long after the tap, in seconds.
+    @MainActor
+    func rest(on first: XCUIElement, whileTapping second: XCUIElement, thenLiftAfter lift: TimeInterval) throws {
+        let middle = CGVector(dx: 0.5, dy: 0.5)
+        try touch([
+            (first.coordinate(withNormalizedOffset: middle).screenPoint, 0, 0.05 + lift),
+            (second.coordinate(withNormalizedOffset: middle).screenPoint, 0, 0.05),
+        ])
+    }
+
+    /// Makes touches at these points of the screen, each from one time to another, in seconds.
+    @MainActor
+    private func touch(_ touches: [(point: CGPoint, start: TimeInterval, end: TimeInterval)]) throws {
         func make(_ name: String) throws -> any TouchMaker {
             let kind = try XCTUnwrap(NSClassFromString(name), "This Xcode has no \(name)") as AnyObject
             let new = try XCTUnwrap(kind.perform(NSSelectorFromString("alloc")))
             return unsafeBitCast(new.takeUnretainedValue(), to: (any TouchMaker).self)
         }
-        let point = element.coordinate(withNormalizedOffset: spot).screenPoint
-        // Time with no touch in it is left out, so one on the bare edge of the window fills it.
-        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.8))
-            .withOffset(CGVector(dx: 3, dy: 0)).screenPoint
         // The numbers for which way up it is are the same for a device and its screen.
         let record = unsafeBitCast(
             try make("XCSynthesizedEventRecord")
-                .record(named: "Two quick touches", orientation: max(XCUIDevice.shared.orientation.rawValue, 1)),
+                .record(named: "Touches", orientation: max(XCUIDevice.shared.orientation.rawValue, 1)),
             to: (any TouchMaker).self
         )
-        for (place, start, end) in [(point, 0, 0.03), (edge, 0.035, 0.195), (point, 0.2, 0.23)] {
-            let touch = try make("XCPointerEventPath").touch(at: place, from: start)
+        for (point, start, end) in touches {
+            let touch = try make("XCPointerEventPath").touch(at: point, from: start)
             unsafeBitCast(touch, to: (any TouchMaker).self).lift(at: end)
             record.add(touch)
         }
-        if whileBusy { notify_post("uk.familymealplanner.offline.busy") }
         try record.send()
     }
 

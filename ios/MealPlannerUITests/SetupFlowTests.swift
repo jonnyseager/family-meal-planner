@@ -709,6 +709,75 @@ final class SetupFlowTests: XCTestCase {
         tick(in: app)
     }
 
+    /// The finger that taps "Done" is not the only one there may be. One still resting on "Nuts" as Leo is
+    /// closed must not take his allergy away as it lifts.
+    @MainActor
+    func testAFingerLeftOnAnAllergyDoesNotChangeItOnceTheyAreClosed() throws {
+        let app = open("four", appearance: .light)
+        answerTheRest(in: app)
+        let leo = app.buttons["Leo, allergies: nuts"]
+        reveal(leo, in: app)
+        leo.tap()
+        let nuts = app.buttons["Nuts allergy"]
+        XCTAssertTrue(nuts.waitForExistence(timeout: 5))
+        _ = waitUntilStill(done(in: app))
+        reveal(done(in: app), in: app)
+        XCTAssertTrue(nuts.isHittable, "Both have to be on screen")
+        try rest(on: nuts, whileTapping: done(in: app), thenLiftAfter: 0.1)
+        XCTAssertTrue(app.staticTexts[check].waitForExistence(timeout: 5), "Done was not felt")
+        _ = waitUntilStill(app.staticTexts[check])
+        XCTAssertTrue(leo.exists, "Leo's nut allergy went")
+    }
+
+    // MARK: A pointer
+
+    /// A trackpad or a mouse, which only an iPad has. A click is a touch to the guard above, and a scroll
+    /// is not.
+    @MainActor
+    func testAPointerScrollsAndClicksOnceAStepHasChanged() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("An iPhone has no pointer") }
+        // Steps that are taller than the screen.
+        let big = open("nine", appearance: .light, contentSize: largest)
+        reveal(big.buttons["That's everyone"], in: big)
+        big.buttons["That's everyone"].click()
+        XCTAssertTrue(big.staticTexts[whichMeals].waitForExistence(timeout: 5), "The click was not felt")
+        let next = big.buttons["Next"]
+        let before = waitUntilStill(next).minY
+        big.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: 300)
+        XCTAssertLessThan(waitUntilStill(next).minY, before - 40, "It did not scroll")
+        reveal(next, in: big)
+        next.click()
+        let leo = big.buttons["Leo"]
+        XCTAssertTrue(leo.waitForExistence(timeout: 5), "The click was not felt")
+        _ = waitUntilStill(leo)
+        reveal(leo, in: big)
+        leo.click()
+        XCTAssertTrue(leo.isSelected, "The click did not choose him")
+        big.terminate()
+
+        // Where one of Alex's allergies comes up over a row of the check.
+        let app = open("four", appearance: .light)
+        answerTheRest(in: app)
+        let alex = app.buttons["Alex, no allergies"]
+        reveal(alex, in: app)
+        let row = waitUntilStill(alex)
+        alex.click()
+        XCTAssertTrue(app.buttons["Remove Alex"].waitForExistence(timeout: 5), "The click was not felt")
+        _ = waitUntilStill(done(in: app))
+        let allergies = ["Gluten", "Dairy", "Egg", "Fish", "Nuts", "Sesame", "Soy"].map { app.buttons["\($0) allergy"] }
+        let under = try XCTUnwrap(
+            allergies.map { $0.frame.intersection(row) }.first { $0.height > 10 && $0.width > 10 },
+            "No allergy comes up there"
+        )
+        done(in: app).click()
+        XCTAssertTrue(alex.waitForExistence(timeout: 5), "The click was not felt")
+        XCTAssertEqual(waitUntilStill(alex), row)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: under.midX, dy: under.midY)).doubleClick()
+        XCTAssertTrue(app.buttons["Remove Alex"].waitForExistence(timeout: 5), "Alex was not opened")
+        _ = waitUntilStill(done(in: app))
+        for allergy in allergies { XCTAssertFalse(allergy.isSelected, "\(allergy) was chosen") }
+    }
+
     /// The offline service counts the sends, with any still held. The first one fails, so that the
     /// next try shows a second would have been counted.
     @MainActor

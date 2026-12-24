@@ -214,6 +214,12 @@ final class SetupModel {
         change(&draft.people[index])
     }
 
+    /// Makes a change that was chosen in someone's details, unless they have been closed. A finger resting
+    /// on one of their chips can lift just after another has tapped "Done".
+    func whileOpen(_ id: DraftPerson.ID, _ change: () -> Void) {
+        if openPersonID == id { change() }
+    }
+
     /// Only one person is me, and never a child.
     func setMe(_ isMe: Bool, for id: DraftPerson.ID) {
         guard !isLocked, let index = draft.people.firstIndex(where: { $0.id == id }) else { return }

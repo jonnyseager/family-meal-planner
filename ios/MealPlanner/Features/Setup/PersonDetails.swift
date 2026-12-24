@@ -51,7 +51,7 @@ struct PersonDetails: View {
 
     private func name(of person: DraftPerson) -> some View {
         FieldAndChip(isFieldFirst: true, leastField: namePrompt + 2 * Space.l) {
-            FieldCard("Name or nickname", text: answer(\.name), label: "Name", isFocused: $isNameFocused)
+            FieldCard("Name or nickname", text: typed(\.name), label: "Name", isFocused: $isNameFocused)
                 .textContentType(.givenName)
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
@@ -60,7 +60,7 @@ struct PersonDetails: View {
             if person.age == .a {
                 ChoiceChip("This is me", isOn: Binding(
                     get: { model.person(id)?.isMe ?? false },
-                    set: { model.setMe($0, for: id) }
+                    set: { isMe in model.whileOpen(id) { model.setMe(isMe, for: id) } }
                 ), tone: .plain, isBesideField: true)
             }
         }
@@ -73,7 +73,7 @@ struct PersonDetails: View {
                     // One is always chosen. Tapping that one leaves it so.
                     ChoiceChip(age.short, isOn: Binding(
                         get: { model.person(id)?.age == age },
-                        set: { _ in model.edit(id) { $0.age = age } }
+                        set: { _ in choose { $0.age = age } }
                     ), tone: .plain)
                 }
             }
@@ -88,7 +88,7 @@ struct PersonDetails: View {
                     ChoiceChip(allergen.label, isOn: Binding(
                         get: { model.person(id)?.allergies.contains(allergen) ?? false },
                         set: { isOn in
-                            model.edit(id) {
+                            choose {
                                 if isOn { $0.allergies.insert(allergen) } else { $0.allergies.remove(allergen) }
                             }
                         }
@@ -105,9 +105,12 @@ struct PersonDetails: View {
     private func food(of person: DraftPerson) -> some View {
         question("Food") {
             FieldAndChip(isFieldFirst: false, leastField: dislikesPrompt + 2 * Space.m) {
-                ChoiceChip("Vegetarian", isOn: answer(\.vegetarian), tone: .plain)
+                ChoiceChip("Vegetarian", isOn: Binding(
+                    get: { model.person(id)?.vegetarian ?? false },
+                    set: { isOn in choose { $0.vegetarian = isOn } }
+                ), tone: .plain)
                 FieldCard(
-                    "Won't eat, e.g. mushrooms", text: answer(\.dislikes), label: "Won't eat",
+                    "Won't eat, e.g. mushrooms", text: typed(\.dislikes), label: "Won't eat",
                     isBesideChip: true, isFocused: $isDislikesFocused
                 )
                 .submitLabel(.done)
@@ -125,12 +128,18 @@ struct PersonDetails: View {
         }
     }
 
-    /// One of their answers, as it is now in the model.
-    private func answer<Value>(_ answer: WritableKeyPath<DraftPerson, Value>) -> Binding<Value> {
+    /// What they typed, as it is now in the model. It gets there even once they have been closed: as a
+    /// field lets go, iOS can still put its last word right.
+    private func typed(_ answer: WritableKeyPath<DraftPerson, String>) -> Binding<String> {
         Binding(
             get: { (model.person(id) ?? DraftPerson())[keyPath: answer] },
             set: { new in model.edit(id) { $0[keyPath: answer] = new } }
         )
+    }
+
+    /// Changes one of their other answers, which only counts while they are open.
+    private func choose(_ change: (inout DraftPerson) -> Void) {
+        model.whileOpen(id) { model.edit(id, change) }
     }
 
     // MARK: The way out

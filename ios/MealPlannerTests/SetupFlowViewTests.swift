@@ -222,6 +222,19 @@ final class SetupFlowViewTests {
         #expect(shield.hitTest(CGPoint(x: 200, y: 400), with: Touch(at: now)) === shield)
     }
 
+    /// A pointer moving over the screen and a trackpad's scroll choose nothing, and may not say when they
+    /// were made.
+    @Test(arguments: [UIEvent.EventType.hover, .scroll])
+    func whatChoosesNothingIsNeverIgnored(kind: UIEvent.EventType) async throws {
+        let place = Place()
+        let window = try host(Guarded(place: place), size: CGSize(width: 400, height: 800))
+        defer { window.isHidden = true }
+        try await layOut(window)
+        place.number = 1
+        #expect(!takesTouches(window))
+        #expect(scrolls(window.hitTest(CGPoint(x: 200, y: 400), with: Touch(at: 0, kind: kind))))
+    }
+
     /// A second change starts the wait again, and a screen that goes and comes back does not stay without
     /// touches.
     @Test func theWaitStartsAgainAndAlwaysEnds() async throws {
@@ -244,6 +257,28 @@ final class SetupFlowViewTests {
         try await Task.sleep(for: .milliseconds(300))
         window.rootViewController = screen
         #expect(try await takesTouchesInTheEnd(window), "It never takes touches again")
+    }
+
+    /// Going on and straight back, say. The second screen is waited for in full, from when it was shown.
+    @Test func aChangeDuringTheWaitStartsItAgain() async throws {
+        let place = Place()
+        let window = try host(Guarded(place: place), size: CGSize(width: 400, height: 800))
+        defer { window.isHidden = true }
+        try await layOut(window)
+        place.number = 1
+        // Shown, as a finger that came down much later would count, but not for long enough yet. A new
+        // time at each go: SwiftUI has the same answer again for the same one.
+        for _ in 0..<200 where !takesTouches(window, fingerDown: now + 1000) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(takesTouches(window, fingerDown: now + 1000))
+        #expect(!takesTouches(window))
+
+        let second = now
+        place.number = 2
+        #expect(!takesTouches(window, fingerDown: now + 1000), "The second screen has not been shown yet")
+        #expect(try await takesTouchesInTheEnd(window))
+        #expect(!takesTouches(window, fingerDown: second + DoubleTapGuard.pause), "Only the first was waited for")
     }
 
     /// To ask what is where is not a touch, so there is nothing to wait for.
@@ -269,11 +304,15 @@ final class SetupFlowViewTests {
         }
     }
 
-    /// A finger that came down when it says.
+    /// A finger that came down when it says, or something else that a pointer does.
     private final class Touch: UIEvent {
         private let time: TimeInterval
-        init(at time: TimeInterval) { self.time = time }
-        override var type: UIEvent.EventType { .touches }
+        private let kind: UIEvent.EventType
+        init(at time: TimeInterval, kind: UIEvent.EventType = .touches) {
+            self.time = time
+            self.kind = kind
+        }
+        override var type: UIEvent.EventType { kind }
         override var timestamp: TimeInterval { time }
     }
 

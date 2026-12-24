@@ -73,9 +73,10 @@ final class TouchShield: UIView {
         nextFrame = nil
     }
 
-    /// With no event there is no finger: it is only a question of what is where.
+    /// Only a touch can choose something, and a click is one. A pointer moving over the screen can't, nor
+    /// can a trackpad's scroll. With no event it is only a question of what is where.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard let event else { return nil }
+        guard let event, event.type == .touches else { return nil }
         let isShown = latest() == place
         let counts = DoubleTapGuard.counts(fingerDown: event.timestamp, shown: isShown ? shown : nil)
         return counts ? nil : self
