@@ -1,21 +1,33 @@
 #if DEBUG
 import notify
+import os
 
 /// Stands in for the sign-in service, so that UI tests and screenshots never use the network.
 /// Launch a Debug build with `-signedOut` (see `offlineModel`). Every code sends, and none of them works.
 /// Both take a few seconds, as a slow connection would, so that the waiting can be seen.
 /// With `-holdCalls` (see `offlineModel`) each instead waits to be released.
 struct OfflineAuth: AuthServicing {
-    var isSignedIn = false
+    private struct Session {
+        var isSignedIn: Bool
+        /// Everyone following `sessionChanges`.
+        var followers: [AsyncStream<Bool>.Continuation] = []
+    }
+
+    private let session: OSAllocatedUnfairLock<Session>
     private var hold: OfflineHold?
 
     init(isSignedIn: Bool = false, holdsCalls: Bool = false) {
-        self.isSignedIn = isSignedIn
+        session = OSAllocatedUnfairLock(initialState: Session(isSignedIn: isSignedIn))
         if holdsCalls { hold = OfflineHold() }
     }
 
     var sessionChanges: AsyncStream<Bool> {
-        AsyncStream { $0.yield(isSignedIn) }
+        AsyncStream { continuation in
+            session.withLock {
+                continuation.yield($0.isSignedIn)
+                $0.followers.append(continuation)
+            }
+        }
     }
 
     func signInWithApple(idToken: String, rawNonce: String) async throws { throw ServiceError.offline }
@@ -24,7 +36,12 @@ struct OfflineAuth: AuthServicing {
         try await wait()
         throw ServiceError.emailCodeDoesNotWork
     }
-    func signOut() async throws {}
+    func signOut() async throws {
+        session.withLock { session in
+            session.isSignedIn = false
+            session.followers.forEach { $0.yield(false) }
+        }
+    }
 
     private func wait() async throws {
         guard let hold else { return try await Task.sleep(for: .seconds(3)) }

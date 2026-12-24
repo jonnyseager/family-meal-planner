@@ -16,6 +16,8 @@ final class AppModel {
     /// Why the household could not be read last time. Nil once it has been.
     private(set) var loadError: String?
     var isRefreshing: Bool { refreshesRunning > 0 }
+    /// The person in the family who is the signed-in adult, if they have said.
+    var myMemberID: UUID? { household?.myMemberID }
     /// Goes up at each sign-out, so that work begun before one can tell.
     private(set) var signOutCount = 0
 
@@ -41,6 +43,8 @@ final class AppModel {
     private var refreshesRunning = 0
     /// Only the newest refresh may change anything.
     private var latestRefresh = 0
+    /// The adult has asked to sign out, and the session has not ended yet.
+    private var isSigningOutByChoice = false
 
     init(auth: AuthServicing, households: HouseholdServicing, defaults: UserDefaults = .standard) {
         self.auth = auth
@@ -66,8 +70,7 @@ final class AppModel {
     /// The server took the draft, so nothing unsent is lost. A refresh that saw the new family
     /// before the reply arrived will have owed a notice, which is withdrawn.
     func setupWasSaved() {
-        SetupDraft.clear(from: defaults)
-        setupNotice = nil
+        clearSetup()
     }
 
     /// Runs for as long as the app does.
@@ -118,6 +121,33 @@ final class AppModel {
         dropUnneededCode()
     }
 
+    /// Takes this adult out of the household. They chose to go, so what they had answered goes too
+    /// and nothing is said about it. If it fails, nothing has changed.
+    func leaveHousehold() async throws {
+        let signOutsBefore = signOutCount
+        try await households.leave()
+        // Signed out while waiting: what is here now is not this household's, and a notice may be owed.
+        guard signOutCount == signOutsBefore else { return }
+        // The answer to a read begun before now would bring the household back.
+        latestRefresh += 1
+        clearSetup()
+        household = nil
+        isLoaded = true
+        loadError = nil
+        joinedThisSession = false
+        updatePhase()
+    }
+
+    /// Signs out because the adult asked to, so there is nothing to tell them afterwards.
+    func signOutByChoice() async throws {
+        let signOutsBefore = signOutCount
+        isSigningOutByChoice = true
+        defer { isSigningOutByChoice = false }
+        try await auth.signOut()
+        // The session change has usually been here first. By now someone may have signed in again.
+        if signOutCount == signOutsBefore { signOut() }
+    }
+
     private func signOut() {
         // Launching signed out is not signing out: a link may be what opened the app.
         if signedIn == true {
@@ -130,8 +160,14 @@ final class AppModel {
             showsAlreadyInHousehold = false
         }
         // Holds allergy data, so it goes even when the session ended while the app was closed.
-        // A family already set up is still news to someone who had not tapped OK.
-        if SetupDraft.isSaved(in: defaults) || setupNotice == .alreadySetUp { dropDraft(owing: .signedOut) }
+        if isSigningOutByChoice {
+            // Only this once: the next one may happen by itself.
+            isSigningOutByChoice = false
+            clearSetup()
+        } else if SetupDraft.isSaved(in: defaults) || setupNotice == .alreadySetUp {
+            // A family already set up is still news to someone who had not tapped OK.
+            dropDraft(owing: .signedOut)
+        }
         signedIn = false
         joinedThisSession = false
         updatePhase()
@@ -147,8 +183,14 @@ final class AppModel {
         dropUnneededCode()
     }
 
-    /// The one way unsent answers are thrown away. The notice is stored first, so that closing
-    /// the app in between cannot lose it.
+    /// The answers go, and nothing is owed for them.
+    private func clearSetup() {
+        SetupDraft.clear(from: defaults)
+        setupNotice = nil
+    }
+
+    /// The one way unsent answers are thrown away without being asked to. The notice is stored
+    /// first, so that closing the app in between cannot lose it.
     private func dropDraft(owing notice: SetupNotice) {
         setupNotice = notice
         SetupDraft.clear(from: defaults)

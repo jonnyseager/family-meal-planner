@@ -21,6 +21,10 @@ begin
   insert into members (household_id, name, age, sched, fixed) values (ha, 'Sam', 'a', sched, fixed) returning id into am;
   code := create_invite();
   assert code ~ '^[A-HJ-NP-Z2-9]{6}$', 'invite code format';
+  -- A reads its invite back, as often as it likes
+  assert (select inv.code from current_invite() inv) = code, 'A reads back the invite it made';
+  assert (select inv.expires_at from current_invite() inv) > now(), 'the invite has its date';
+  assert (select inv.code from current_invite() inv) = code, 'reading an invite again gives the same code';
   -- A cannot create a second household
   begin perform create_household('again'); ok := false; exception when others then ok := sqlerrm = 'already_in_household'; end;
   assert ok, 'second household should fail with already_in_household';
@@ -31,6 +35,7 @@ begin
   -- global recipes are readable
   assert (select count(*) from recipes where household_id is null) = 44, 'built-in recipes readable';
   reset role;
+  assert (select count(*) from household_invites where household_id = ha and used_at is null) = 1, 'reading an invite makes no other';
 
   -- C has its own household and sees nothing of A's
   perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
@@ -38,6 +43,7 @@ begin
   hc := create_household('C family');
   assert (select count(*) from members) = 0, 'C must not see A members';
   assert (select count(*) from households) = 1, 'C sees only its own household';
+  assert not exists (select 1 from current_invite()), 'C must not see the invite to A household';
   begin insert into members (household_id, name, age, sched, fixed) values (ha, 'Intruder', 'a', sched, fixed); ok := false;
   exception when others then ok := true; end;
   assert ok, 'C must not write into A household';
@@ -57,6 +63,7 @@ begin
   assert join_household('ZZZZZZ') is null, 'unknown code -> null';
   assert join_household(code) = ha, 'B joins A household';
   assert (select count(*) from members) = 1, 'B sees A member';
+  assert not exists (select 1 from current_invite()), 'a used invite is not shown';
   reset role;
 
   -- used code, as a fresh user D... reuse C after leaving
@@ -76,7 +83,15 @@ begin
   assert ok, 'direct splits write refused';
   reset role;
   assert (select count(*) from household_invites where household_id = ha and used_at is null) = 1, 'one live invite per household';
+  -- B is shown the one A made, until it expires
+  perform set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  assert (select inv.code from current_invite() inv) = code2, 'B reads the invite A made';
+  reset role;
   update household_invites set expires_at = now() - interval '1 minute' where household_invites.code = code2;
+  set local role authenticated;
+  assert not exists (select 1 from current_invite()), 'an expired invite is not shown';
+  reset role;
   perform set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
   set local role authenticated;
   assert join_household(code2) is null, 'expired code -> null';

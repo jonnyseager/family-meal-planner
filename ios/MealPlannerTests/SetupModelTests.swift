@@ -584,9 +584,50 @@ final class SetupModelTests {
         model.draft.people.append(DraftPerson(name: "Bo", age: .t, isMe: true))
         #expect(!model.draft.people[1].isMe)
         #expect(saved?.people.contains(where: \.isMe) == false)
-        // Growing up again does not bring the mark back.
-        model.draft.people[0].age = .a
-        #expect(!model.draft.people[0].isMe)
+    }
+
+    /// A child's age tapped by mistake, and put right.
+    @Test func meComesBackWithAnAdultAge() async {
+        let model = await model()
+        let me = model.draft.people[0].id
+        model.edit(me) { $0.age = .c }
+        #expect(model.person(me)?.isMe == false)
+        // By way of another child's age.
+        model.edit(me) { $0.age = .t }
+        #expect(model.person(me)?.isMe == false)
+        // Who was me is not stored.
+        #expect(saved?.people.contains(where: \.isMe) == false)
+        model.edit(me) { $0.age = .a }
+        #expect(model.person(me)?.isMe == true)
+        #expect(saved == model.draft)
+    }
+
+    @Test func meStaysOffWhenTurnedOffByHand() async {
+        let model = await model()
+        let me = model.draft.people[0].id
+        // Once it has come back by itself, turning it off still counts.
+        model.edit(me) { $0.age = .c }
+        model.edit(me) { $0.age = .a }
+        #expect(model.person(me)?.isMe == true)
+        model.setMe(false, for: me)
+        model.edit(me) { $0.age = .c }
+        model.edit(me) { $0.age = .a }
+        #expect(model.person(me)?.isMe == false)
+    }
+
+    @Test func meStaysWithWhoeverWasChosenSince() async {
+        let model = await model()
+        model.addPerson()
+        let (first, second) = (model.draft.people[0].id, model.draft.people[1].id)
+        model.edit(first) { $0.age = .c }
+        model.setMe(true, for: second)
+        model.edit(first) { $0.age = .a }
+        #expect(model.draft.people.map(\.isMe) == [false, true])
+        // Nor once they are not me either.
+        model.edit(first) { $0.age = .c }
+        model.setMe(false, for: second)
+        model.edit(first) { $0.age = .a }
+        #expect(model.draft.people.map(\.isMe) == [false, false])
     }
 
     /// Two would stop the family step with nothing on screen to say why.
@@ -903,6 +944,43 @@ final class SetupModelTests {
         #expect(await model.finish() == false)
         #expect(model.error == "Something went wrong. Try again.")
         #expect(saved == model.draft)
+    }
+
+    @Test func anUnexpectedFailureReadsTheHouseholdAgain() async {
+        let model = await readyToFinish()
+        let failure = ServiceError.unexpected("P0001 no_household")
+        await households.fail(action: failure)
+        #expect(await model.finish() == false)
+        #expect(await households.calls == [.current, .finishSetup, .current])
+        // Still in setup, so it is said here.
+        #expect(app.phase == .setup)
+        #expect(model.error == failure.message)
+        #expect(!model.isSaving)
+        #expect(!model.isSaved)
+
+        // Such as when this adult left on another phone.
+        await households.set(household: nil)
+        #expect(await model.finish() == false)
+        #expect(app.phase == .needsHousehold)
+        #expect(model.error == nil, "It would be read out over the next screen")
+    }
+
+    @Test func aSignedOutFailureLeavesSetup() async {
+        let model = await readyToFinish()
+        await households.fail(action: ServiceError.notSignedIn)
+        await households.fail(current: ServiceError.notSignedIn)
+        #expect(await model.finish() == false)
+        #expect(app.phase == .signedOut)
+        #expect(app.setupNotice == .signedOut)
+        #expect(model.error == nil)
+    }
+
+    @Test func anOfflineFailureDoesNotReadAgain() async {
+        let model = await readyToFinish()
+        await households.fail(action: ServiceError.offline)
+        #expect(await model.finish() == false)
+        #expect(await households.calls == [.current, .finishSetup])
+        #expect(model.error == ServiceError.offline.message)
     }
 
     enum Reply: CaseIterable {

@@ -10,11 +10,46 @@ struct HouseholdSummary: Decodable, Equatable {
     let myMemberID: UUID?
 }
 
-struct MemberSummary: Decodable, Identifiable, Equatable {
+struct MemberSummary: Identifiable, Equatable {
     let id: UUID
     let name: String
     let age: AgeBand
     let position: Int
+    /// In `Allergen.allCases` order. Nil when any of them is one this version doesn't know, as the
+    /// rest would pass for all of them.
+    let allergies: [Allergen]?
+    let isVegetarian: Bool
+}
+
+extension MemberSummary: Decodable {
+    private enum CodingKeys: CodingKey {
+        case id, name, age, position, allergies, diet
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        age = try container.decode(AgeBand.self, forKey: .age)
+        position = try container.decode(Int.self, forKey: .position)
+        // As text: an unknown one read as an `Allergen` would fail the whole family, and the error
+        // would quote it.
+        let saved = try container.decode([String].self, forKey: .allergies)
+        let known = saved.compactMap(Allergen.init)
+        allergies = known.count == saved.count ? Allergen.allCases.filter(known.contains) : nil
+        isVegetarian = try container.decode(String.self, forKey: .diet) == "veg"
+    }
+}
+
+/// A code that lets one more adult into the household, until it expires.
+struct Invite: Decodable, Equatable, Sendable {
+    let code: String
+    let expiresAt: Date
+
+    private enum CodingKeys: String, CodingKey {
+        case code
+        case expiresAt = "expires_at"
+    }
 }
 
 protocol HouseholdServicing: Sendable {
@@ -22,7 +57,12 @@ protocol HouseholdServicing: Sendable {
     func current() async throws -> HouseholdSummary?
     func create() async throws
     func join(code: String) async throws
-    func invite() async throws -> String
+    /// The invite that works now, whichever adult made it. Nil when there isn't one.
+    func currentInvite() async throws -> Invite?
+    /// Makes a new invite. The one before it stops working.
+    func makeInvite() async throws -> Invite
+    /// How many adults with an account are in the household.
+    func adultCount() async throws -> Int
     func finishSetup(_ draft: SetupDraft) async throws
     func members() async throws -> [MemberSummary]
     func linkMe(to memberID: UUID) async throws
@@ -111,9 +151,32 @@ final class HouseholdService: HouseholdServicing {
         }
     }
 
-    func invite() async throws -> String {
+    func currentInvite() async throws -> Invite? {
         try await signedIn { _ in
-            try await client.rpc("create_invite").execute().value
+            let live: [Invite] = try await client.rpc("current_invite").execute().value
+            return live.first
+        }
+    }
+
+    func makeInvite() async throws -> Invite {
+        try await signedIn { _ in
+            _ = try await client.rpc("create_invite").execute()
+        }
+        // Making one gives only its code. Reading it back gives the date too, and the one that
+        // works if another adult has made one since.
+        guard let invite = try await currentInvite() else {
+            throw ServiceError.unexpected("no invite after making one")
+        }
+        return invite
+    }
+
+    func adultCount() async throws -> Int {
+        try await signedIn { _ in
+            // Row-level security shows this household's rows and no others.
+            let rows: [[String: UUID]] = try await client.from("household_users")
+                .select("user_id")
+                .execute().value
+            return rows.count
         }
     }
 
@@ -126,7 +189,7 @@ final class HouseholdService: HouseholdServicing {
     func members() async throws -> [MemberSummary] {
         try await signedIn { _ in
             try await client.from("members")
-                .select("id, name, age, position")
+                .select("id, name, age, position, allergies, diet")
                 .order("position", ascending: true)
                 .execute().value
         }

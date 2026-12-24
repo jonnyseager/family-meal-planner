@@ -70,7 +70,7 @@ struct HouseholdServiceLiveTests {
         #expect(setUp.myMemberID == sam.id)
         await #expect(throws: ServiceError.alreadySetUp) { try await a.finishSetup(draft) }
 
-        let code = try await a.invite()
+        let code = try await a.makeInvite().code
         let codeIsWellFormed = InviteCode.normalise(code) == code
         #expect(codeIsWellFormed)
         await #expect(throws: ServiceError.alreadyInHousehold) { try await a.join(code: "AAAAAA") }

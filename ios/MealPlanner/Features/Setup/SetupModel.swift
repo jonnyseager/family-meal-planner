@@ -61,6 +61,8 @@ final class SetupModel {
 
     private var storedDraft: SetupDraft
     private var isTicked = false
+    /// Who was me until they were given a child's age. Not stored, so closing the app forgets it.
+    private var wasMe: DraftPerson.ID?
     /// The open person was opened from the allergy check, so closing them goes back to it.
     private var returnsToCheck = false
 
@@ -88,11 +90,30 @@ final class SetupModel {
 
     private func store(_ draft: SetupDraft) {
         guard !isLocked else { return }
-        let new = Self.withOneMe(draft, before: storedDraft)
+        let new = withMeBack(Self.withOneMe(draft, before: storedDraft))
         if Self.allergyCheck(new) != Self.allergyCheck(storedDraft) { isTicked = false }
         storedDraft = new
         // Holds allergy data: not once a sign-out, or the end of setup, has cleared it.
         if !isSignedOut, app.phase == .setup { new.save(to: defaults) }
+    }
+
+    /// Someone who stopped being me only because of a child's age is me again with an adult's,
+    /// unless somebody else has been chosen since.
+    private func withMeBack(_ draft: SetupDraft) -> SetupDraft {
+        if draft.people.contains(where: \.isMe) {
+            wasMe = nil
+            return draft
+        }
+        // Turned off by hand, they are still an adult.
+        if let me = storedDraft.people.first(where: \.isMe)?.id,
+           draft.people.contains(where: { $0.id == me && $0.age != .a }) {
+            wasMe = me
+        }
+        guard let index = draft.people.firstIndex(where: { $0.id == wasMe && $0.age == .a }) else { return draft }
+        wasMe = nil
+        var draft = draft
+        draft.people[index].isMe = true
+        return draft
     }
 
     // MARK: Steps
@@ -228,6 +249,15 @@ final class SetupModel {
                 let failure = ServiceError.from(error)
                 // Another adult finished first, or the reply to an earlier try was lost.
                 guard failure == .alreadySetUp else {
+                    switch failure {
+                    case .notSignedIn, .unexpected:
+                        // The session or the household may have gone. Reading it moves the app to
+                        // the right screen, or every try would end in this same message.
+                        await app.refresh()
+                        guard !isSignedOut, app.phase == .setup else { return false }
+                    default:
+                        break
+                    }
                     self.error = failure.message
                     return false
                 }
