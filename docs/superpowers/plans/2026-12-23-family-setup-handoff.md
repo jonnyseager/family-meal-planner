@@ -64,6 +64,11 @@ None of these loses an allergy or stops anyone finishing.
 - On an iPad, for a few frames as a person's details open or close, some of them are drawn outside the card.
 - The switch on the allergy check is drawn about 2 points past the edge of the card. That is how Apple draws it.
 - No automatic test can see that the allergy words on the check are whole. It checks what they say and how tall the row is, and I looked at the pictures at every size.
+- iOS can still put its own spelling correction into a name or "Won't eat" just after Done is tapped. It goes to the right person, and a changed name turns the "checked" switch off.
+- The short wait in number 19 doesn't cover arriving in setup from the screen before it. The household is made and read back first, so a second tap is very unlikely to land on anything, and the allergy check would show it.
+- A finger resting on "Remove" while Done is tapped might bring up "Remove Leo?" as the details close. It always asks, so nobody can go without a yes. To be put right with the way out of setup.
+- A sideways swipe along the switch's row on the allergy check may turn the switch over. Not tried.
+- Once, on the simulated iPad, a tap on "That's everyone" did nothing. It could not be made to happen again in 71 more taps, and the cause was not found.
 
 ## 4. How it was tested
 
@@ -151,6 +156,9 @@ These come from setup, and the design counts on them. The first two are done, in
 - `-signedIn setup` and its relatives stand in for the server, so no test touches the real one. `ios/README.md` lists how to use them. They are not in the version people download.
 - XCUITest's own `doubleTap()` can't stand in for a person's, or for VoiceOver's: its second touch goes down in the instant the first lifts. `touchTwice` in `ScreenHelpers.swift` leaves a gap, with parts of XCTest that Apple does not document, so a new Xcode may break it. With a gap, VoiceOver in the simulator takes it as its own, and turned the switch on, off and on again, once each time. A real finger has still not tried it, so it stays first on your list.
 - `SetupFlowTests` is about 1,230 lines and `SetupModelTests` about 1,360. Split them before adding much more.
+- Not covered by a screen test: a family that was saved but could not be read back, and a real touch turned away by the wait in number 19 on time alone. Unit tests cover both.
+- The double tap tests would still pass if a new Xcode dropped the second touch. A test where both touches must count is in Task 5 of the Family tab's plan.
+- The test of the clock's height fails on an iPhone that is not in its list.
 
 ## 8. Still on the test server
 
