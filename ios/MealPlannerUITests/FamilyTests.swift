@@ -284,10 +284,10 @@ final class FamilyTests: XCTestCase {
         let frames = people(in: app).allElementsBoundByIndex.map(\.frame)
         XCTAssertEqual(frames.count, count, line: line)
         let invite = app.buttons["Invite another adult"].frame
-        let left = pageLeft(in: app)
+        let (left, right) = (pageLeft(in: app), app.windows.firstMatch.frame.maxX)
         for (index, frame) in frames.enumerated() {
             XCTAssertGreaterThanOrEqual(frame.minX, left + 8 - 0.5, "Number \(index)", line: line)
-            XCTAssertLessThanOrEqual(frame.maxX, app.frame.maxX - 8 + 0.5, "Number \(index)", line: line)
+            XCTAssertLessThanOrEqual(frame.maxX, right - 8 + 0.5, "Number \(index)", line: line)
             XCTAssertLessThan(frame.maxY, invite.minY - 20, "Number \(index) is on the sheet", line: line)
             for other in frames.dropFirst(index + 1) {
                 XCTAssertFalse(frame.intersects(other), "Number \(index) is on another", line: line)
@@ -317,16 +317,129 @@ final class FamilyTests: XCTestCase {
             let app = open("familyme")
             assertShows(four, in: app)
             for (number, orientation) in [first, second, first].enumerated() {
-                XCUIDevice.shared.orientation = orientation
-                let isUpright = orientation == .portrait
-                let hasTurned = expectation(for: NSPredicate { _, _ in
-                    (app.frame.width < app.frame.height) == isUpright
-                }, evaluatedWith: nil)
-                wait(for: [hasTurned], timeout: 10)
-                _ = waitUntilStill(app.staticTexts[four[0]])
+                turn(app, to: orientation)
                 add(screenshot(named: "family-turned-from-\(first.rawValue)-\(number)"))
                 assertNobodyOverlaps(count: 4, in: app)
             }
+        }
+    }
+
+    @MainActor
+    private func turn(_ app: XCUIApplication, to orientation: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = orientation
+        let isUpright = orientation == .portrait
+        let hasTurned = expectation(for: NSPredicate { _, _ in
+            (app.frame.width < app.frame.height) == isUpright
+        }, evaluatedWith: nil)
+        wait(for: [hasTurned], timeout: 10)
+        _ = waitUntilStill(app.staticTexts[four[0]])
+    }
+
+    /// A window wider than it is tall can still be too narrow for a sidebar beside the page. The whole of an
+    /// 11-inch iPad is, held upright, so there no window has one.
+    @MainActor
+    func testAWideShortWindowOnAnIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        XCUIDevice.shared.orientation = .portrait
+        let app = open("familyme")
+        addTeardownBlock { @MainActor in self.fillScreen(with: app) }
+        assertShows(four, in: app)
+        let window = resizeWindow(of: app, to: CGSize(width: 810, height: 600))
+        XCTAssertGreaterThan(window.width, window.height)
+        add(screenshot(named: "family-window-upright"))
+        assertNobodyIsCovered(in: app)
+    }
+
+    /// The sidebar comes and goes with the room for it beside the page.
+    @MainActor
+    func testResizingAnIPadsWindow() throws {
+        let app = try openOnItsSide()
+        let sidebar = app.cells["Family"]
+        for (number, (width, isBeside)) in [(1060, true), (1000, false), (1060, true), (800, false)].enumerated() {
+            let window = resizeWindow(of: app, to: CGSize(width: width, height: 760))
+            XCTAssertEqual(window.width, CGFloat(width), accuracy: 20)
+            add(screenshot(named: "family-window-\(number)"))
+            XCTAssertEqual(sidebar.exists, isBeside, "\(window.width) wide")
+            assertNobodyIsCovered(in: app)
+        }
+    }
+
+    /// Where there is no room it lies over the page, as whoever brought it out can see. After that it is
+    /// there only while it is beside the page.
+    @MainActor
+    func testASidebarBroughtOutByHand() throws {
+        let app = try openOnItsSide()
+        let sidebar = app.cells["Family"]
+        func bringOut() {
+            app.buttons["ToggleSideBar"].firstMatch.tap()
+            XCTAssertTrue(sidebar.waitForExistence(timeout: 5))
+        }
+        func assertIs(_ isBeside: Bool, _ name: String, line: UInt = #line) {
+            add(screenshot(named: "family-by-hand-\(name)"))
+            XCTAssertEqual(sidebar.exists, isBeside, name, line: line)
+            assertNobodyIsCovered(in: app, line: line)
+        }
+
+        resizeWindow(of: app, to: CGSize(width: 800, height: 760))
+        bringOut()
+        resizeWindow(of: app, to: CGSize(width: 1060, height: 760))
+        assertIs(true, "then-wide")
+        resizeWindow(of: app, to: CGSize(width: 800, height: 760))
+        assertIs(false, "then-narrow")
+        fillScreen(with: app)
+
+        // Turning comes last. The system's own pull to refresh, though hidden, can be left with an animation
+        // that never starts, and then XCTest waits a minute before each thing it does.
+        turn(app, to: .portrait)
+        assertIs(false, "upright")
+        bringOut()
+        turn(app, to: .landscapeLeft)
+        assertIs(true, "then-on-its-side")
+        turn(app, to: .portrait)
+        assertIs(false, "then-upright")
+    }
+
+    /// With no bar at the top of a narrow window, its own buttons are where the titles are.
+    @MainActor
+    func testTheTitlesAreClearOfTheWindowsButtons() throws {
+        let app = try openOnItsSide()
+        for width in [660, 400] as [CGFloat] {
+            resizeWindow(of: app, to: CGSize(width: width, height: 760))
+            let buttons = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "window-controls")).firstMatch.frame
+            XCTAssertGreaterThan(buttons.width, 0)
+            for name in ["Week", "Shop", "Family", "Recipes"] {
+                tab(name, in: app).tap()
+                let title = waitUntilStill(app.scrollViews.staticTexts[name].firstMatch)
+                add(screenshot(named: "window-\(Int(width))-\(name)"))
+                XCTAssertFalse(title.intersects(buttons), "\(name) is under them")
+            }
+        }
+    }
+
+    /// The whole screen of an iPad on its side, which it is again afterwards.
+    @MainActor
+    private func openOnItsSide() throws -> XCUIApplication {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        // These run last one first.
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = open("familyme")
+        addTeardownBlock { @MainActor in
+            XCUIDevice.shared.orientation = .landscapeLeft
+            self.fillScreen(with: app)
+        }
+        assertShows(four, in: app)
+        return app
+    }
+
+    /// Nobody is behind the sidebar, and everyone can be tapped. Someone with only an edge showing counts
+    /// as hittable, so it takes both.
+    @MainActor
+    private func assertNobodyIsCovered(in app: XCUIApplication, line: UInt = #line) {
+        assertNobodyOverlaps(count: 4, in: app, line: line)
+        for person in people(in: app).allElementsBoundByIndex {
+            XCTAssertTrue(person.isHittable, "\(person.label) is covered", line: line)
         }
     }
 

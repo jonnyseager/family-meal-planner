@@ -321,10 +321,10 @@ extension XCTestCase {
         XCTAssertTrue(app.scrollViews.staticTexts["Family"].waitForExistence(timeout: 5))
     }
 
-    /// Where a tab's page starts: the edge of the screen, or of an iPad's sidebar.
+    /// Where a tab's page starts: the edge of the window, or of an iPad's sidebar.
     @MainActor
     func pageLeft(in app: XCUIApplication) -> CGFloat {
-        guard app.cells["Week"].exists else { return app.frame.minX }
+        guard app.cells["Week"].exists else { return app.windows.firstMatch.frame.minX }
         return app.collectionViews.firstMatch.frame.maxX
     }
 
@@ -338,6 +338,53 @@ extension XCTestCase {
         for _ in 0..<12 where element.frame.maxY > bottom { drag(app, up: true) }
         XCTAssertLessThanOrEqual(waitUntilStill(element).maxY, bottom, "It stays behind the bar", file: file, line: line)
         XCTAssertGreaterThan(element.frame.minY, 0, file: file, line: line)
+    }
+}
+
+/// The app's window on an iPad.
+extension XCTestCase {
+    /// Drags the corner of the window until it is about so big, and gives where it is then. Its frame and
+    /// those of what is in it are on the screen; `app.frame` always starts at zero.
+    @MainActor
+    @discardableResult
+    func resizeWindow(of app: XCUIApplication, to size: CGSize) -> CGRect {
+        var frame = app.windows.firstMatch.frame
+        // A drag comes out up to 10 off, and on a busy Mac one can fall short or do nothing. Held upright a
+        // window loses more height than was asked.
+        for _ in 0..<4 where abs(frame.width - size.width) > 20 || abs(frame.height - size.height) > 150 {
+            frame = dragCorner(of: app, to: size)
+        }
+        return frame
+    }
+
+    /// Makes the window the whole screen again. The app would keep the one it has, even when launched afresh.
+    @MainActor
+    func fillScreen(with app: XCUIApplication) {
+        // On its side the home screen's frame can still be the upright one.
+        let sides = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame.size
+        let (short, long) = (min(sides.width, sides.height), max(sides.width, sides.height))
+        let isOnItsSide = XCUIDevice.shared.orientation.isLandscape
+        let screen = CGSize(width: isOnItsSide ? long : short, height: isOnItsSide ? short : long)
+        var size = app.windows.firstMatch.frame.size
+        for _ in 0..<4 where size != screen {
+            // Past its edges, or a drag that falls short leaves it a little smaller.
+            size = dragCorner(of: app, to: CGSize(width: screen.width + 25, height: screen.height + 25)).size
+        }
+        XCTAssertEqual(size, screen, "The window was left small")
+    }
+
+    @MainActor
+    private func dragCorner(of app: XCUIApplication, to size: CGSize) -> CGRect {
+        let window = app.windows.firstMatch
+        let frame = window.frame
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.maxX - 5, dy: frame.maxY - 5))
+        // The window stays in the middle of the screen, so its other side moves as far.
+        let move = CGVector(dx: (size.width - frame.width) / 2, dy: size.height - frame.height)
+        corner.press(
+            forDuration: 0.3, thenDragTo: corner.withOffset(move), withVelocity: .slow, thenHoldForDuration: 0.5
+        )
+        return waitUntilStill(window)
     }
 }
 

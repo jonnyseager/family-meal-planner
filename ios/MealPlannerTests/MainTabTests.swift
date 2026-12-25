@@ -56,6 +56,15 @@ final class MainTabTests {
         #expect(window.frontTab == "Family")
     }
 
+    /// In a window 1024 wide or less an iPad lays its sidebar over the page, which hid two people and their
+    /// allergies. These are an iPad mini, an 11-inch and a 13-inch held upright, and windows on either side of
+    /// where that changes.
+    @Test(arguments: [(744, false), (800, false), (834, false), (1000, false), (1024, false),
+                      (1025, true), (1032, true), (1210, true), (1376, true)] as [(CGFloat, Bool)])
+    func theSidebarIsOnlyWhereItGoesBesideThePage(width: CGFloat, isThere: Bool) {
+        #expect(MainTabView.hasRoomForSidebar(width: width) == isThere)
+    }
+
     /// Answers that were never sent, in a household that turns out to have a family already.
     private func leaveAnswersBehind() {
         SetupDraft(people: [DraftPerson(name: "Sam")]).save(to: defaults)

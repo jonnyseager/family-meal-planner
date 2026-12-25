@@ -9,12 +9,12 @@ struct ComingLaterView: View {
 
     var body: some View {
         GeometryReader { space in
-            let isWide = TableLayout.isCard(width: space.size.width)
+            let room = SetupRoom(space)
             ScrollView {
                 VStack(spacing: Space.l) {
-                    TabTitle(title, isLarge: isWide)
+                    TabTitle(title, isLarge: room.isCard, windowButtons: room.windowButtons)
                     Spacer(minLength: 0)
-                    DishPicture(dish: dish, diameter: isWide ? 320 : 248)
+                    DishPicture(dish: dish, diameter: room.isCard ? 320 : 248)
                     VStack(spacing: Space.s) {
                         Text(heading)
                             .font(.headingRubik)
@@ -71,8 +71,8 @@ struct TabTitle<TopRight: View>: View {
 }
 
 extension TabTitle where TopRight == EmptyView {
-    init(_ title: String, isLarge: Bool) {
-        self.init(title, isLarge: isLarge) { EmptyView() }
+    init(_ title: String, isLarge: Bool, windowButtons: CGFloat) {
+        self.init(title, isLarge: isLarge, windowButtons: windowButtons) { EmptyView() }
     }
 }
 

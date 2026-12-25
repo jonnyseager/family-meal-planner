@@ -93,11 +93,12 @@ struct FamilyRowTests {
 @MainActor
 struct FamilyTabTableTests {
     /// What a tab leaves on the smallest iPhone with Display Zoom, the smallest without, a usual one and
-    /// a large one, then an iPad upright and on its side, with a sidebar and without.
+    /// a large one, then an iPad upright and on its side, with a sidebar and without. Last, what is left
+    /// beside a sidebar in the narrowest window that has one.
     nonisolated private static let windows = [
         CGSize(width: 320, height: 465), CGSize(width: 375, height: 564), CGSize(width: 402, height: 729),
         CGSize(width: 430, height: 787), CGSize(width: 834, height: 1166), CGSize(width: 1210, height: 790),
-        CGSize(width: 600, height: 700), CGSize(width: 640, height: 700),
+        CGSize(width: 600, height: 700), CGSize(width: 640, height: 700), CGSize(width: 745, height: 700),
     ]
 
     private func room(_ window: CGSize) -> SetupRoom {
@@ -165,6 +166,15 @@ struct FamilyTabTableTests {
         let people = [member("Sam"), member("Christopherson", position: 1)]
         #expect(try lay(people, in: CGSize(width: 402, height: 729), typeSize: .large) == nil)
         #expect(try lay(people, in: CGSize(width: 834, height: 1166), typeSize: .large) != nil)
+    }
+
+    /// So a sidebar never costs them their table.
+    @Test(arguments: [DynamicTypeSize.large, .xxxLarge])
+    func thereIsRoomBesideASidebar(typeSize: DynamicTypeSize) throws {
+        for count in [4, 9] {
+            let people = (0..<count).map { member("Christopherson", position: $0, allergies: Allergen.allCases) }
+            #expect(try lay(people, in: CGSize(width: 745, height: 700), typeSize: typeSize) != nil, "\(count)")
+        }
     }
 
     private final class Frames { var all: [Int: CGRect] = [:] }

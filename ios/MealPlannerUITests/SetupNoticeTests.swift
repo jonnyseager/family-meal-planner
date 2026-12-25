@@ -11,6 +11,7 @@ final class SetupNoticeTests: XCTestCase {
     @MainActor
     override func setUp() async throws {
         continueAfterFailure = false
+        turnOnItsSideIfAsked()
     }
 
     @MainActor

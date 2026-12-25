@@ -21,15 +21,24 @@ struct MainTabView: View {
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
-            // On an iPad held upright the sidebar can only lie over the page, which would hide the
-            // allergies of whoever is under it. There the app opens with the bar at the top, and the
-            // sidebar is a button on it.
-            .defaultAdaptableTabBarPlacement(space.size.width > space.size.height ? .sidebar : .tabBar)
+            // A sidebar over the page would hide the allergies of whoever is under it. Where there is no room
+            // beside the page the app opens with the bar at the top, and the sidebar is a button on it.
+            .defaultAdaptableTabBarPlacement(
+                Self.hasRoomForSidebar(width: space.size.width) ? .sidebar : .tabBar
+            )
         }
         .onChange(of: app.setupNotice) {
             if let wanted = Self.tab(toSay: $1) { tab = wanted }
         }
     }
+
+    /// The widest window in which the system lays the sidebar over the page, from resizing the app on an iPad
+    /// Pro 11-inch with iPadOS 27.3: over it at 1024, beside it at 1025.
+    private static let widestWithSidebarOver: CGFloat = 1024
+
+    /// Whether the sidebar goes beside the page, in a window of any height. The page then has at least 745,
+    /// which is as much as the whole of an iPad mini held upright: enough for a dish and someone on each side.
+    static func hasRoomForSidebar(width: CGFloat) -> Bool { width > widestWithSidebarOver }
 
     /// "Check everyone's allergies" is said over the page that has them.
     private static func tab(toSay notice: SetupNotice?) -> AppTab? {
