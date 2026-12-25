@@ -113,7 +113,7 @@ Constraint from Jonny: "phenomenal visuals" with the concept's ideas kept. My pr
 - Accessibility: Dynamic Type, VoiceOver labels, contrast checks in light and dark mode, and Reduce Motion respected. Brand colours are tuned for dark mode, not just inverted.
 
 **Approved 20 Dec 2026:**
-- Photo style B: an overhead flat lay on a soft linen cloth, with terracotta or deep green ceramics and bright, even light. The style sentence is in `design/photos/style.md`. The set is paused at 4 of 44 (see the Plan 2 amendment).
+- Photo style B: an overhead flat lay on a soft linen cloth, with terracotta or deep green ceramics and bright, even light. The style sentence is in `design/photos/style.md`. All 44 were made by 25 Dec 2026 and approved that day by Jonny and Jonny's sister.
 - Direction A, "Calm": photos in rounded cards on Soft Linen, Rubik headings, and a floating glass tab bar (a glass sidebar on iPad).
 - Colours, type, radii and spacing are in `design/tokens.json`. `design/check-contrast.ts` checks every pair in light and dark mode.
 - Mockups: `design/mockups/` and the canvas "Meal planner: mockups".
@@ -173,7 +173,7 @@ Table and column names, the local cache technology, the project generator, the i
 Resolved 19 Dec: photos (AI-generated, sister approves), AI setup chat (not in v1), Mac attached, Supabase paid plan, working bundle ID.
 
 Still open, needed before the first external TestFlight build (not blocking the start):
-1. App name. The shortlist was "Sorted for Tea" and "Feedfolk".
-2. Legal owner and data controller: Jonny alone, Jonny and his sister, or a company.
+1. App name. The shortlist was "Sorted for Tea" and "Feedfolk". Jonny and Jonny's sister are deciding in the week of 25 Dec.
+2. Legal owner and data controller. Decided 25 Dec: Jonny and Jonny's sister own it, 50/50. Still open: whether they set up a company for it.
    This also sets how Android launches: a personal Google Play account opened now must run a closed test with at least 12 people for 14 days in a row before release ([Google's rule](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en), read 24 Dec 2026). Google's page puts that on personal accounts, not company ones.
 3. A domain for the privacy policy page and the login-code emails.

@@ -217,3 +217,9 @@ git add design/ docs/superpowers/specs/ && git commit -m "Plan 2: approved mocku
 - Done so far: style B chosen; b1, l1, d1, d2 exist as `pending/<id>-2.jpg`. 40 remaining prompts are in `design/photos/prompts.md`; the generator script is to be added to `design/photos/` when photos resume.
 - Task 4 (sister review page) waits for the photo set. Tasks 5 and 6 can use the four style B photos plus placeholders.
 - The Plan 2 admin key row in `admin_keys` stays until photos are finished.
+
+## Amendment, 25 Dec 2026: photos finished
+
+- Jonny made the last 40 in the Gemini app. Each was looked at against its recipe's ingredients. Jonny and Jonny's sister approved all 44 on 25 Dec, on a private page that shows them trimmed to 4:3.
+- The last 13 to be made came out 16:9, so every photo is cut to the middle 4:3 before it is uploaded. No plate is touched.
+- The built-in grapes recipe now says to cut them lengthways into quarters for under-fives (`20261225000100_grapes_safety_line.sql`), on `ios-dev` and production.
