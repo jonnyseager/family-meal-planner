@@ -23,7 +23,7 @@ After setup the app shows only the word "Ready". A parent needs somewhere to lan
 
 ## The tabs
 
-Week, Shop, Family and Recipes, in that order. A floating bar on an iPhone, a sidebar on an iPad. The app opens on Week. With "Your family was already set up" to say, it opens on Family.
+Week, Shop, Family and Recipes, in that order. A floating bar on an iPhone. On an iPad on its side, a sidebar; held upright, a bar at the top, as there the system lays the sidebar over the page, where it hid two people and their allergies. A button in the bar brings the sidebar out. The app opens on Week. With "Your family was already set up" to say, it opens on Family.
 
 Until they are built, three of them have a dish, a heading and a line:
 
@@ -47,7 +47,7 @@ Places aren't buttons yet. VoiceOver reads each as one thing: "Leo, age 4 to 6, 
 
 **Big families, long names, large text.** As in setup: from five, three across round the dish, and the page scrolls. When a word is too wide for a place, or at the accessibility text sizes, everyone is in the list instead, under a strip of dishes.
 
-**iPad.** The table fills the page beside the sidebar, with the sheet as a card under it.
+**iPad.** The table fills the page beside the sidebar, or under the bar at the top, with the sheet as a card under it.
 
 **When it is read.** Each time the page comes up, when the app comes back to the front, and when it is pulled down. What was read last stays on screen meanwhile.
 
