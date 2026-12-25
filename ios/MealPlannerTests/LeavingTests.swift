@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import Testing
 @testable import MealPlanner
@@ -10,12 +11,14 @@ final class LeavingTests {
     private let auth = FakeSessions()
     private let households = FakeHouseholds()
     private let suite = "LeavingTests-\(UUID())"
+    private let defaults: UserDefaults
     private let app: AppModel
     private let ours = summary(memberCount: 2)
     private let offline = "You're offline. Check your connection and try again."
 
     init() {
-        app = AppModel(auth: auth, households: households, defaults: UserDefaults(suiteName: suite)!)
+        defaults = UserDefaults(suiteName: suite)!
+        app = AppModel(auth: auth, households: households, defaults: defaults)
     }
 
     deinit {
@@ -51,6 +54,16 @@ final class LeavingTests {
         return LeavingModel(app: app, patience: patience)
     }
 
+    /// The same, in setup or at "Set up your household".
+    private func leaving(in household: HouseholdSummary?, at phase: AppPhase) async -> LeavingModel {
+        await households.set(household: household)
+        let app = app
+        Task { await app.start() }
+        auth.send(true)
+        await eventually { app.phase == phase }
+        return LeavingModel(app: app)
+    }
+
     // MARK: What is said before leaving
 
     @Test func onlyOthersWereToldThatAnythingIsKept() {
@@ -82,6 +95,13 @@ final class LeavingTests {
         #expect(LeavingModel.Alert.signOutFailed("Why").title == "We couldn't sign you out")
         #expect(LeavingModel.Alert.leaveFailed("Why").title == "You're still in this household")
         #expect(LeavingModel.Alert.leaveFailed("Why").message == "Why")
+
+        #expect(LeavingModel.Alert.goBack.title == "Go back to the start?")
+        #expect(LeavingModel.Alert.goBack.message == "The answers you've given so far will be cleared.")
+        #expect(LeavingModel.Alert.goBackFailed("Why").title == "We couldn't go back")
+        #expect(LeavingModel.Alert.goBackFailed("Why").message == "Why")
+        #expect(LeavingModel.Alert.signOutAndClear.title == signOut.title)
+        #expect(LeavingModel.Alert.signOutAndClear.message == LeavingModel.Alert.goBack.message)
     }
 
     @Test(arguments: [(1, .onlyAdult), (2, .othersStay), (0, .unknown)] as [(Int, LeaveWarning)])
@@ -414,7 +434,7 @@ final class LeavingTests {
         case .signOutFailed:
             auth.onSignOut { throw ServiceError.offline }
             await agreeToSignOut(leaving).value
-        case .leave, .leaveFailed:
+        case .leave, .leaveFailed, .goBack, .goBackFailed, .signOutAndClear:
             await households.fail(.leave, with: ServiceError.offline)
             await agreeToLeave(leaving).value
         }
@@ -425,6 +445,270 @@ final class LeavingTests {
         auth.send(true)
         await eventually { app.phase == .ready }
         #expect(leaving.alert == nil)
+    }
+
+    // MARK: Going back from setup
+
+    /// On the first screen of setup, part way through, with Sam's nut allergy given.
+    private func inSetup() async -> (LeavingModel, SetupModel) {
+        let leaving = await leaving(in: summary(memberCount: 0), at: .setup)
+        let setup = SetupModel(app: app, patience: .milliseconds(500))
+        setup.draft.people[0].name = "Sam"
+        setup.draft.people[0].allergies = [.nuts]
+        return (leaving, setup)
+    }
+
+    private var allergiesOnThePhone: [Set<Allergen>]? { SetupDraft.load(from: defaults)?.people.map(\.allergies) }
+
+    @Test func goingBackIsAskedFirst() async {
+        let (leaving, setup) = await inSetup()
+        await leaving.goBack()
+        leaving.askToGoBack(from: setup)
+        #expect(leaving.alert == .goBack)
+        // Nothing is held up by a question.
+        #expect(leaving.step == nil && !setup.isLocked)
+        // "Keep going"
+        leaving.dismiss()
+        #expect(leaving.alert == nil)
+        await leaving.goBack()
+        #expect(await timesAsked(.leave) == 0)
+        #expect(allergiesOnThePhone == [[.nuts]])
+
+        leaving.askToGoBack(from: setup)
+        await leaving.goBack()
+        #expect(app.phase == .needsHousehold)
+        #expect(await timesAsked(.leave) == 1)
+        #expect(leaving.alert == nil && leaving.step == nil)
+        #expect(allergiesOnThePhone == nil)
+        #expect(app.setupNotice == nil)
+    }
+
+    @Test func itIsNotAskedWhereThereIsNoWayBackToTheStart() async {
+        let (leaving, setup) = await inSetup()
+        setup.closePerson()
+        setup.next()
+        leaving.askToGoBack(from: setup)
+        #expect(leaving.alert == nil)
+    }
+
+    @Test func whenTheyCannotGoBackItIsSaidAndEveryAnswerStays() async {
+        let (leaving, setup) = await inSetup()
+        await households.fail(.leave, with: ServiceError.offline)
+        leaving.askToGoBack(from: setup)
+        await leaving.goBack()
+        #expect(leaving.alert == .goBackFailed(offline))
+        #expect(leaving.step == nil && !setup.isLocked)
+        #expect(app.phase == .setup)
+        #expect(allergiesOnThePhone == [[.nuts]])
+        leaving.dismiss()
+        #expect(leaving.alert == nil)
+    }
+
+    @Test func aSecondTapWhileTheyAreGoingBackSendsNothing() async {
+        let (leaving, setup) = await inSetup()
+        leaving.askToGoBack(from: setup)
+        await households.hold()
+        let goBack = Task { await leaving.goBack() }
+        await eventually { leaving.step == .goingBack }
+        #expect(leaving.alert == nil)
+        await leaving.goBack()
+        leaving.askToGoBack(from: setup)
+        #expect(leaving.alert == nil)
+        await eventually { await households.heldCurrent == 1 }
+        await settle()
+        #expect(await households.heldCurrent == 1)
+        await households.stopHolding()
+        await goBack.value
+        #expect(await timesAsked(.leave) == 1)
+        #expect(app.phase == .needsHousehold)
+        #expect(leaving.step == nil)
+    }
+
+    /// Another adult finishes setting the same household up while the question is up, or while what went
+    /// wrong is.
+    @Test(arguments: [false, true])
+    func nothingMoreIsSaidOnceTheFamilyIsSetUp(itFailed: Bool) async {
+        let (leaving, setup) = await inSetup()
+        leaving.askToGoBack(from: setup)
+        if itFailed {
+            await households.fail(.leave, with: ServiceError.offline)
+            await leaving.goBack()
+        }
+        #expect(leaving.alert == (itFailed ? .goBackFailed(offline) : .goBack))
+        let here = await households.household
+        await households.set(household: here.map {
+            HouseholdSummary(id: $0.id, name: $0.name, memberCount: 2, myMemberID: nil)
+        })
+        await app.refresh()
+        #expect(app.phase == .ready)
+        #expect(leaving.alert == nil)
+        let sent = await timesAsked(.leave)
+        await leaving.goBack()
+        #expect(await timesAsked(.leave) == sent)
+        #expect(app.visibleSetupNotice == .alreadySetUp)
+    }
+
+    /// They may have changed their mind by the time they are back, and it takes one tap to ask again.
+    @Test func theQuestionAboutGoingBackDoesNotOutliveTheAppBeingPutAway() async {
+        let (leaving, setup) = await inSetup()
+        leaving.askToGoBack(from: setup)
+        leaving.putAway()
+        #expect(leaving.alert == nil)
+        await leaving.goBack()
+        #expect(await timesAsked(.leave) == 0)
+        #expect(!setup.isLocked)
+
+        // Why it failed is still said.
+        await households.fail(.leave, with: ServiceError.offline)
+        leaving.askToGoBack(from: setup)
+        await leaving.goBack()
+        leaving.putAway()
+        #expect(leaving.alert == .goBackFailed(offline))
+    }
+
+    /// The session ends while it is on its way, and the next person is setting up too.
+    @Test func theNextPersonInSetupHearsNothingOfIt() async {
+        let (leaving, setup) = await inSetup()
+        leaving.askToGoBack(from: setup)
+        await households.hold()
+        let goBack = Task { await leaving.goBack() }
+        await eventually { await households.heldCurrent == 1 }
+        await households.resolveCurrent(0, with: .success(households.household))
+        await eventually { await timesAsked(.leave) == 1 }
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        #expect(leaving.step == nil)
+        auth.send(true)
+        await eventually { await households.heldCurrent == 2 }
+        await households.resolveCurrent(1, with: .success(summary(memberCount: 0)))
+        await eventually { app.phase == .setup }
+        let next = SetupModel(app: app)
+        leaving.askToGoBack(from: next)
+        #expect(leaving.alert == .goBack)
+        await households.fail(.leave, with: ServiceError.offline)
+        await households.release()
+        await goBack.value
+        #expect(leaving.alert == .goBack)
+        #expect(!next.isLocked)
+    }
+
+    // MARK: Signing out from "Set up your household"
+
+    private func leftOverDraft() {
+        SetupDraft(people: [DraftPerson(name: "Sam", allergies: [.nuts])]).save(to: defaults)
+    }
+
+    @Test func signingOutFromTheStartAsksNothingWhenThereIsNothingToLose() async {
+        let leaving = await leaving(in: nil, at: .needsHousehold)
+        let model = CreateOrJoinModel(app: app, leaving: leaving)
+        await model.signOut()
+        #expect(app.phase == .signedOut)
+        #expect(app.setupNotice == nil)
+        #expect(leaving.alert == nil && leaving.step == nil)
+    }
+
+    /// The household went by itself, so the answers for it were kept, allergies and all.
+    @Test func signingOutFromTheStartAsksWhenThereAreAnswersToClear() async {
+        leftOverDraft()
+        let leaving = await leaving(in: nil, at: .needsHousehold)
+        let model = CreateOrJoinModel(app: app, leaving: leaving)
+        await model.signOut()
+        #expect(app.phase == .needsHousehold)
+        #expect(leaving.alert == .signOutAndClear)
+        #expect(!model.isBusy)
+        leaving.dismiss()
+        await leaving.signOut()
+        #expect(app.phase == .needsHousehold)
+        #expect(allergiesOnThePhone == [[.nuts]])
+
+        await model.signOut()
+        await leaving.signOut()
+        #expect(app.phase == .signedOut)
+        #expect(allergiesOnThePhone == nil)
+        // They chose it, so there is nothing to tell them.
+        #expect(app.setupNotice == nil)
+    }
+
+    /// What it asks is no longer so once they are in a household.
+    @Test func theQuestionAboutTheAnswersIsOnlyForTheStart() async {
+        leftOverDraft()
+        let leaving = await leaving(in: nil, at: .needsHousehold)
+        await CreateOrJoinModel(app: app, leaving: leaving).signOut()
+        #expect(leaving.alert == .signOutAndClear)
+        await households.set(household: summary(memberCount: 0))
+        await app.refresh()
+        #expect(app.phase == .setup)
+        #expect(leaving.alert == nil)
+        await leaving.signOut()
+        #expect(app.phase == .setup)
+    }
+
+    @Test(arguments: [false, true])
+    func aFailedSignOutFromTheStartSaysSo(hasAnswers: Bool) async {
+        if hasAnswers { leftOverDraft() }
+        let leaving = await leaving(in: nil, at: .needsHousehold)
+        let model = CreateOrJoinModel(app: app, leaving: leaving)
+        auth.onSignOut { throw ServiceError.offline }
+        await model.signOut()
+        if hasAnswers { await leaving.signOut() }
+        #expect(leaving.alert == .signOutFailed(offline))
+        #expect(app.phase == .needsHousehold)
+        #expect(!model.isBusy)
+        #expect(SetupDraft.isSaved(in: defaults) == hasAnswers)
+    }
+
+    /// Nothing else there responds while it is on its way, and a second tap sends nothing. A link that
+    /// comes meanwhile waits, and is taken if they turn out to stay.
+    @Test func nothingElseRespondsWhileTheyAreSigningOut() async {
+        let leaving = await leaving(in: nil, at: .needsHousehold)
+        let model = CreateOrJoinModel(app: app, leaving: leaving)
+        let (gate, asked) = (Gate(), OSAllocatedUnfairLock(initialState: 0))
+        auth.onSignOut {
+            asked.withLock { $0 += 1 }
+            try await gate.wait()
+            throw ServiceError.offline
+        }
+        let signOut = Task { await model.signOut() }
+        await eventually { asked.withLock { $0 } == 1 }
+        #expect(leaving.step == .signingOut)
+        #expect(model.isBusy)
+
+        await model.signOut()
+        model.showJoin()
+        #expect(!model.isJoining)
+        await model.create()
+        app.pendingInviteCode = "K7M2PQ"
+        model.takePendingCode()
+        #expect(app.pendingInviteCode == "K7M2PQ")
+        #expect(!model.isJoining)
+        await settle()
+        #expect(asked.withLock { $0 } == 1)
+        #expect(await timesAsked(.create) == 0)
+
+        gate.open()
+        await signOut.value
+        #expect(!model.isBusy)
+        model.takePendingCode()
+        #expect(model.isJoining)
+        #expect(model.code == "K7M2PQ")
+    }
+
+    /// Nor can they sign out part way through starting a household.
+    @Test func nobodySignsOutFromTheStartWhileSomethingIsInHand() async {
+        let leaving = await leaving(in: nil, at: .needsHousehold)
+        let model = CreateOrJoinModel(app: app, leaving: leaving)
+        await households.hold()
+        let create = Task { await model.create() }
+        await eventually { model.progress == .creating }
+        await model.signOut()
+        #expect(app.phase == .needsHousehold)
+        #expect(leaving.step == nil && leaving.alert == nil)
+        await households.set(household: summary(memberCount: 0))
+        await households.release()
+        await eventually { await households.heldCurrent == 1 }
+        await households.stopHolding()
+        await create.value
+        #expect(app.phase == .setup)
     }
 
     // MARK: On screen
@@ -456,5 +740,45 @@ final class LeavingTests {
         #expect(second.message == LeaveWarning.onlyAdult.message)
         #expect(second.actions.map(\.title) == ["Leave and delete", "Cancel"])
         #expect(second.actions.map(\.style) == [.destructive, .cancel])
+    }
+
+    /// The question is up when an invite link opens. That is said first, and the question comes back. None
+    /// of the answers are held up meanwhile.
+    @Test func aLinkDoesNotLoseTheQuestionAboutGoingBack() async throws {
+        let (leaving, setup) = await inSetup()
+        let window = try host(RootView(app: app, leaving: leaving))
+        defer { window.isHidden = true }
+        leaving.askToGoBack(from: setup)
+        let question = try #require(await alert(in: window))
+        #expect(question.title == "Go back to the start?")
+        #expect(question.message == "The answers you've given so far will be cleared.")
+        #expect(question.actions.map(\.title) == ["Clear and go back", "Keep going"])
+        #expect(question.actions.map(\.style) == [.destructive, .cancel])
+
+        app.handle(url: URL(string: "mealplanner://join/k7m2pq")!)
+        await eventually { await alert(in: window)?.title == "You're already in a household." }
+        #expect(!setup.isLocked)
+        app.showsAlreadyInHousehold = false
+        await eventually { await alert(in: window)?.title == "Go back to the start?" }
+        #expect(!setup.isLocked)
+        #expect(await timesAsked(.leave) == 0)
+    }
+
+    /// It opens while they are on their way instead, and then it fails.
+    @Test func aLinkDoesNotLoseWhyTheyCouldNotGoBack() async throws {
+        let (leaving, setup) = await inSetup()
+        let window = try host(RootView(app: app, leaving: leaving))
+        defer { window.isHidden = true }
+        await households.fail(.leave, with: ServiceError.offline)
+        leaving.askToGoBack(from: setup)
+        app.handle(url: URL(string: "mealplanner://join/k7m2pq")!)
+        await leaving.goBack()
+        await eventually { await alert(in: window)?.title == "You're already in a household." }
+        #expect(!setup.isLocked)
+        app.showsAlreadyInHousehold = false
+        await eventually { await alert(in: window)?.title == "We couldn't go back" }
+        let why = try #require(await alert(in: window))
+        #expect(why.message == offline)
+        #expect(why.actions.map(\.title) == ["OK"])
     }
 }

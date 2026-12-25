@@ -52,9 +52,9 @@ struct FamilyStep: View {
                     .frame(maxWidth: .infinity)
             }
             if isList {
-                PrimaryButton("Add a person", isOutlined: true) { model.addPerson() }
+                PrimaryButton("Add a person", isOutlined: true, isEnabled: !model.isLocked) { model.addPerson() }
             }
-            PrimaryButton("That's everyone", isEnabled: model.canContinue) { model.next() }
+            PrimaryButton("That's everyone", isEnabled: model.canContinue && !model.isLocked) { model.next() }
         }
     }
 }

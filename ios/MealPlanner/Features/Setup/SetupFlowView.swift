@@ -6,6 +6,8 @@ import SwiftUI
 /// what is on the table in `SetupTable`.
 struct SetupFlowView: View {
     @State private var model: SetupModel
+    /// Asks before going back to the start, and does it.
+    private let leaving: LeavingModel
     /// The window with no keyboard up. Its shape must not change because there is one.
     @State private var measured: SetupRoom?
     /// How wide the widest word is that anyone's place has to hold, in each lettering.
@@ -22,11 +24,12 @@ struct SetupFlowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(app: AppModel) {
-        self.init(model: SetupModel(app: app))
+    init(app: AppModel, leaving: LeavingModel) {
+        self.init(model: SetupModel(app: app), leaving: leaving)
     }
 
-    init(model: SetupModel) {
+    init(model: SetupModel, leaving: LeavingModel) {
+        self.leaving = leaving
         _model = State(initialValue: model)
         _settledPeople = State(initialValue: model.draft.people)
     }
@@ -92,6 +95,24 @@ struct SetupFlowView: View {
 
     private var isPersonOpen: Bool { model.openPersonID != nil }
 
+    /// Not on someone's details, where "Done" is the way out. But the first screen of all has "Back" too.
+    private var hasBar: Bool { !isPersonOpen || model.isStarting }
+
+    private func bar(isOnCloth: Bool) -> SetupBar {
+        SetupBar(
+            step: model.step, isOnCloth: isOnCloth, isLocked: model.isLocked, hasDots: !isPersonOpen,
+            progressLabel: model.isLeaving ? LeavingModel.Step.goingBack.label : nil, back: goBack
+        )
+    }
+
+    private func goBack() {
+        guard model.step == .family else { return model.back() }
+        // Before anything is asked, or the keyboard would come back over it. Which field it is for is known
+        // only further in.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        leaving.askToGoBack(from: model)
+    }
+
     private var arrangement: Arrangement {
         Arrangement(step: model.step, open: model.openPersonID, people: model.draft.people.map(\.id))
     }
@@ -120,13 +141,11 @@ struct SetupFlowView: View {
             size: size,
             widestWord: widestWords[size.lettering] ?? 0
         )
+        .disabled(model.isLeaving)
         // A strip is as tall as it is drawn. There are no people on it for the sheet to press on.
         .frame(minHeight: isStrip ? (room.isCard ? 300 : drawn) : nil)
         .overlay(alignment: .top) {
-            if !room.isCard, !isPersonOpen {
-                SetupBar(step: model.step, isOnCloth: true, isLocked: model.isLocked) { model.back() }
-                    .onTheCloth(of: room)
-            }
+            if !room.isCard, hasBar { bar(isOnCloth: true).onTheCloth(of: room) }
         }
     }
 
@@ -164,13 +183,14 @@ struct SetupFlowView: View {
         let sheetBottom = TableLayout.sheetBottom(homeIndicator: room.safeArea.bottom, keyboardIsUp: keyboardIsUp)
         return VStack(alignment: .leading, spacing: 0) {
             // Beside the words, not round them.
-            if isCard, !isPersonOpen {
-                SetupBar(step: model.step, isOnCloth: false, isLocked: model.isLocked) { model.back() }
+            if isCard, hasBar {
+                bar(isOnCloth: false)
                     // The dots' own animation is for the dots, not for where the card has them.
                     .geometryGroup()
                     .padding(.bottom, 22)
             }
             words(isList: isStrip, isCard: isCard)
+                .disabled(model.isLeaving)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, isCard ? Space.xxl : 20)
@@ -201,7 +221,7 @@ struct SetupFlowView: View {
     }
 }
 
-/// How far through setup, and the way back from the second step on.
+/// How far through setup, and the way back: to the step before, or from the first one out of setup.
 struct SetupBar: View {
     /// To look at. "Back" can be tapped above and below it.
     nonisolated static let height: CGFloat = 26
@@ -212,6 +232,10 @@ struct SetupBar: View {
     let isOnCloth: Bool
     /// Nothing can be changed, so there is no way back either.
     let isLocked: Bool
+    /// Not on the first screen of all, which is someone's details.
+    var hasDots = true
+    /// Set while going back is being waited for, and what VoiceOver then says.
+    var progressLabel: String?
     let back: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -220,13 +244,16 @@ struct SetupBar: View {
             .padding(.horizontal, isOnCloth ? Space.m : 0)
             .frame(height: Self.height)
             .background(isOnCloth ? Palette.background : .clear, in: .capsule)
+            // They keep their room, which is the bar's height.
+            .opacity(hasDots ? 1 : 0)
+            .accessibilityHidden(!hasDots)
             // Each has its own. On the whole bar it would stretch the dots over "Back" for VoiceOver.
             .accessibilitySortPriority(readingPriority)
             // Out of the way of "Back" in large text.
             .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .trailing : .center)
             .frame(height: Self.height)
             .overlay(alignment: typeSize.isAccessibilitySize && isOnCloth ? .topLeading : .leading) {
-                if step != .family { backButton.accessibilitySortPriority(readingPriority) }
+                backButton.accessibilitySortPriority(readingPriority)
             }
     }
 
@@ -246,6 +273,7 @@ struct SetupBar: View {
                 .font(.bodyText)
                 .underline()
                 .foregroundStyle(isLocked ? Palette.mute : Palette.brand)
+                .showingProgress(progressLabel != nil)
                 .fixedSize()
                 .padding(.horizontal, isOnCloth ? Space.m : 0)
                 .frame(minHeight: Self.height)
@@ -255,6 +283,7 @@ struct SetupBar: View {
         }
         .buttonStyle(PressStyle())
         .disabled(isLocked)
+        .accessibilityLabel(progressLabel ?? "Back")
         // Leaves room for the dots beside it.
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }

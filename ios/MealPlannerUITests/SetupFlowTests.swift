@@ -92,9 +92,9 @@ final class SetupFlowTests: XCTestCase {
     @MainActor
     func testGoingOnAndBack() {
         let app = open("four", appearance: .light)
-        XCTAssertFalse(app.buttons["Back"].exists)
         assertReadInOrder(
-            bar: ["Step 1 of 7"], table: nine.prefix(4) + ["Add a person"], words: [title, "That's everyone"], in: app
+            bar: ["Back", "Step 1 of 7"], table: nine.prefix(4) + ["Add a person"], words: [title, "That's everyone"],
+            in: app
         )
         app.buttons["That's everyone"].tap()
 
@@ -130,7 +130,7 @@ final class SetupFlowTests: XCTestCase {
     func testTheReadingOrderOfABigFamilyAListAndLunch() {
         let add = "Add a person", go = "That's everyone"
         var app = open("nine", appearance: .light)
-        assertReadInOrder(bar: ["Step 1 of 7"], table: nine + [add], words: [title, go], in: app)
+        assertReadInOrder(bar: ["Back", "Step 1 of 7"], table: nine + [add], words: [title, go], in: app)
         app.terminate()
 
         app = open("longname", appearance: .light)
@@ -138,8 +138,8 @@ final class SetupFlowTests: XCTestCase {
         // An iPad has room for Christopherson in a place.
         let isList = UIDevice.current.userInterfaceIdiom != .pad
         assertReadInOrder(
-            bar: ["Step 1 of 7"], table: isList ? [] : two + [add], words: [title] + (isList ? two + [add] : []) + [go],
-            in: app
+            bar: ["Back", "Step 1 of 7"], table: isList ? [] : two + [add],
+            words: [title] + (isList ? two + [add] : []) + [go], in: app
         )
         app.terminate()
 
@@ -622,6 +622,16 @@ final class SetupFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[whichMeals].exists, "It went back past the meals")
     }
 
+    /// Going back to the first step, the second would ask whether to clear every answer.
+    @MainActor
+    func testADoubleTapOnBackDoesNotAskAboutGoingBackToTheStart() throws {
+        let app = open("four", appearance: .light, arguments: ["-slowScreens"])
+        goOn(from: "That's everyone", to: whichMeals, in: app)
+        try touchTwice(app.buttons["Back"], at: CGVector(dx: 0.5, dy: 0.5), in: app)
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 3), "It asked")
+    }
+
     @MainActor
     private func goOnByOneStep(in app: XCUIApplication, whileBusy: Bool = false) throws {
         let everyone = app.buttons["That's everyone"]
@@ -727,6 +737,278 @@ final class SetupFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[check].waitForExistence(timeout: 5), "Done was not felt")
         _ = waitUntilStill(app.staticTexts[check])
         XCTAssertTrue(leo.exists, "Leo's nut allergy went")
+    }
+
+    // MARK: Back to the start
+
+    private let backToStart = "Go back to the start?"
+    private let isCleared = "The answers you've given so far will be cleared."
+    private let offline = "You're offline. Check your connection and try again."
+
+    @MainActor
+    private func askToGoBack(in app: XCUIApplication, line: UInt = #line) {
+        let back = app.buttons["Back"]
+        reveal(back, in: app)
+        back.tap()
+        assertAlert(backToStart, saying: isCleared, buttons: ["Clear and go back", "Keep going"], in: app, line: line)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "The keyboard is under the question", line: line)
+    }
+
+    /// Nothing is said once they are there. Anything that was would come after a moment.
+    @MainActor
+    private func assertAtTheStart(_ app: XCUIApplication, line: UInt = #line) {
+        XCTAssertTrue(app.staticTexts["Set up your household"].waitForExistence(timeout: 10), line: line)
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "Something was said", line: line)
+    }
+
+    /// Someone who meant to join a household, and has started typing.
+    @MainActor
+    func testBackToTheStartFromTheFirstScreen() {
+        backFromTheFirstScreen("light", appearance: .light)
+    }
+
+    @MainActor
+    func testBackToTheStartFromTheFirstScreenDark() {
+        backFromTheFirstScreen("dark", appearance: .dark)
+    }
+
+    @MainActor
+    func testBackToTheStartFromTheFirstScreenAtTheLargestTextSize() {
+        backFromTheFirstScreen("dark-ax5", appearance: .dark, contentSize: largest)
+    }
+
+    @MainActor
+    private func backFromTheFirstScreen(
+        _ picture: String, appearance: XCUIDevice.Appearance, contentSize: String? = nil
+    ) {
+        let app = launch(["-signedIn", "none"], appearance: appearance, contentSize: contentSize)
+        let start = app.buttons["Start a new household"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        waitForAppearance(appearance, beside: app.staticTexts["Set up your household"])
+        reveal(start, in: app)
+        start.tap()
+
+        let (heading, back, name) = (app.staticTexts[title], app.buttons["Back"], app.textFields["Name"])
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        _ = waitUntilStill(heading)
+        XCTAssertGreaterThanOrEqual(back.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(back.frame.width, 44)
+        assertReadInOrder(bar: ["Back"], table: [], words: [title, "Done"], in: app)
+        XCTAssertFalse(app.descendants(matching: .any)["Step 1 of 7"].exists, "There are dots on someone's details")
+        capture("back-first-\(picture)", app: app, top: back, downTo: done(in: app))
+
+        // Straight from the keyboard, where there is room for "Back" above it.
+        reveal(name, in: app)
+        name.tap()
+        waitForKeyboard(in: app)
+        name.typeText("Sam")
+        waitForValue("Sam", in: name)
+        bringOnScreen(back, below: 62, in: app)
+        back.tap()
+        assertAlert(backToStart, saying: isCleared, buttons: ["Clear and go back", "Keep going"], in: app)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The keyboard is under the question")
+        _ = waitUntilStill(app.alerts.firstMatch)
+        add(screenshot(named: "back-first-asked-\(picture)"))
+        answer("Keep going", in: app)
+        XCTAssertEqual(name.value as? String, "Sam")
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "The keyboard came back")
+
+        askToGoBack(in: app)
+        answer("Clear and go back", in: app)
+        assertAtTheStart(app)
+        reveal(start, in: app)
+        start.tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "They are at a table that was cleared")
+        _ = waitUntilStill(heading)
+        XCTAssertNotEqual(name.value as? String, "Sam")
+        XCTAssertFalse(done(in: app).isEnabled)
+        XCTAssertTrue(back.exists)
+    }
+
+    /// With a family begun. Someone's details opened later have only "Done".
+    @MainActor
+    func testBackToTheStartFromTheFamilyStep() {
+        backFromTheFamilyStep("light", appearance: .light)
+    }
+
+    @MainActor
+    func testBackToTheStartFromTheFamilyStepDark() {
+        backFromTheFamilyStep("dark", appearance: .dark)
+    }
+
+    @MainActor
+    func testBackToTheStartFromTheFamilyStepAtTheLargestTextSize() {
+        backFromTheFamilyStep("dark-ax5", appearance: .dark, contentSize: largest)
+    }
+
+    @MainActor
+    private func backFromTheFamilyStep(
+        _ picture: String, appearance: XCUIDevice.Appearance, contentSize: String? = nil
+    ) {
+        let app = open("four", appearance: appearance, contentSize: contentSize)
+        let back = app.buttons["Back"]
+        XCTAssertGreaterThanOrEqual(waitUntilStill(back).height, 44)
+        let dots = app.descendants(matching: .any)["Step 1 of 7"].firstMatch
+        XCTAssertFalse(dots.frame.intersects(back.frame), "The dots, \(dots.frame), are over Back, \(back.frame)")
+        askToGoBack(in: app)
+        _ = waitUntilStill(app.alerts.firstMatch)
+        add(screenshot(named: "back-family-asked-\(picture)"))
+        answer("Keep going", in: app)
+        for person in nine.prefix(4) { XCTAssertTrue(app.buttons[person].exists, "\(person) went") }
+
+        let leo = app.buttons[nine[2]]
+        reveal(leo, in: app)
+        leo.tap()
+        XCTAssertTrue(app.buttons["Remove Leo"].waitForExistence(timeout: 5))
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5), "There are two ways out of someone's details")
+        reveal(done(in: app), in: app)
+        done(in: app).tap()
+
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        _ = waitUntilStill(app.staticTexts[title])
+        // The question goes with the app when it is put away, and nothing is left waiting for an answer.
+        askToGoBack(in: app)
+        XCUIDevice.shared.press(.home)
+        let isAway = expectation(for: NSPredicate { _, _ in app.state != .runningForeground }, evaluatedWith: nil)
+        wait(for: [isAway], timeout: 10)
+        app.activate()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5), "It still asks")
+        XCTAssertTrue(back.isEnabled && app.buttons["That's everyone"].isEnabled)
+
+        askToGoBack(in: app)
+        answer("Clear and go back", in: app)
+        assertAtTheStart(app)
+        let start = app.buttons["Start a new household"]
+        reveal(start, in: app)
+        start.tap()
+        XCTAssertTrue(app.textFields["Name"].waitForExistence(timeout: 10), "They are at a table that was cleared")
+        type("Kim", into: app.textFields["Name"], in: app)
+        reveal(done(in: app), in: app)
+        done(in: app).tap()
+        XCTAssertTrue(app.buttons["Kim, you, teen or adult, no allergies"].waitForExistence(timeout: 5))
+        for person in nine.prefix(4) { XCTAssertFalse(app.buttons[person].exists, "\(person) is still there") }
+    }
+
+    /// No answer goes, on the screen or on the phone, and everything there works again.
+    @MainActor
+    func testNotGoingBackKeepsEveryAnswer() {
+        var app = launch(["-signedIn", "setupstuck"], appearance: .light, contentSize: nil)
+        let (name, nuts) = (app.textFields["Name"], app.buttons["Nuts allergy"])
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        waitForAppearance(.light, beside: app.staticTexts[title])
+        type("Sam", into: name, in: app)
+        choose(nuts, in: app)
+        askToGoBack(in: app)
+        app.alerts.buttons["Clear and go back"].tap()
+        assertAlert("We couldn't go back", saying: offline, buttons: ["OK"], in: app)
+        _ = waitUntilStill(app.alerts["We couldn't go back"])
+        add(screenshot(named: "back-failed"))
+        answer("OK", in: app)
+        XCTAssertEqual(name.value as? String, "Sam")
+        XCTAssertTrue(nuts.isSelected)
+        app.terminate()
+
+        app = XCUIApplication()
+        app.launchArguments = ["-signedIn", "setupstuck", "-keepsAnswers"]
+        app.launch()
+        let sam = "Sam, you, teen or adult, allergies: nuts"
+        XCTAssertTrue(app.buttons[sam].waitForExistence(timeout: 10), "Sam's nut allergy is not on the phone")
+        _ = waitUntilStill(app.staticTexts[title])
+        askToGoBack(in: app)
+        app.alerts.buttons["Clear and go back"].tap()
+        assertAlert("We couldn't go back", saying: offline, buttons: ["OK"], in: app)
+        answer("OK", in: app)
+        app.buttons[sam].tap()
+        XCTAssertTrue(app.buttons["Dairy allergy"].waitForExistence(timeout: 5))
+        choose(app.buttons["Dairy allergy"], in: app)
+        reveal(done(in: app), in: app)
+        done(in: app).tap()
+        XCTAssertTrue(app.buttons["Sam, you, teen or adult, allergies: dairy, nuts"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testNothingElseRespondsOnTheWayBackToTheStart() {
+        var app = launch(
+            ["-signedIn", "setup", "-setupDraft", "four", "-holdCalls"], appearance: .light, contentSize: nil
+        )
+        XCTAssertTrue(app.buttons["That's everyone"].waitForExistence(timeout: 10))
+        _ = waitUntilStill(app.staticTexts[title])
+        wait(on: ["Add a person", "That's everyone"] + nine.prefix(4), picture: "back-family-waiting", in: app)
+        releaseCall()
+        assertAtTheStart(app)
+        app.terminate()
+
+        // And with a name being typed, which fails.
+        app = launch(["-signedIn", "setupstuck", "-holdCalls"], appearance: .light, contentSize: nil)
+        let name = app.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        type("Sam", into: name, in: app)
+        wait(on: ["Nuts allergy", "This is me"], picture: "back-first-waiting", in: app)
+        XCTAssertFalse(name.isEnabled || done(in: app).isEnabled)
+        name.tap()
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2), "The name can be changed")
+        releaseCall()
+        assertAlert("We couldn't go back", saying: offline, buttons: ["OK"], in: app)
+        answer("OK", in: app)
+        XCTAssertEqual(name.value as? String, "Sam")
+        XCTAssertFalse(app.buttons["Nuts allergy"].isSelected, "It changed while they were going back")
+        XCTAssertTrue(app.buttons["Back"].isEnabled && done(in: app).isEnabled)
+        choose(app.buttons["Nuts allergy"], in: app)
+    }
+
+    /// Says yes to going back, and taps everything else while that is on its way.
+    @MainActor
+    private func wait(on others: [String], picture: String, in app: XCUIApplication) {
+        askToGoBack(in: app)
+        answer("Clear and go back", in: app)
+        let going = app.buttons["Going back"]
+        XCTAssertTrue(going.waitForExistence(timeout: 5), "It does not show that it is going back")
+        XCTAssertFalse(app.buttons["Back"].exists)
+        add(screenshot(named: picture))
+        for other in [going] + others.map({ app.buttons[$0] }) {
+            XCTAssertFalse(other.isEnabled, "\(other) responds on the way back")
+            let frame = other.frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        }
+        XCTAssertTrue(going.exists)
+        XCTAssertTrue(app.staticTexts[title].exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    /// Another adult has finished it meanwhile. Leaving now could delete their family.
+    @MainActor
+    func testAFamilySetUpOnAnotherDeviceIsNotLeft() {
+        let app = open("four", appearance: .light, scenario: "setupelsewhere")
+        askToGoBack(in: app)
+        app.alerts.buttons["Clear and go back"].tap()
+        let notice = app.alerts["Your family was already set up"]
+        // The tabs come up with it, and on a busy Mac that can take 20 seconds the first time.
+        XCTAssertTrue(notice.waitForExistence(timeout: 40), "It was not said")
+        answer("OK", in: app)
+        let sam = app.staticTexts["Sam, teen or adult, no allergies"]
+        XCTAssertTrue(sam.waitForExistence(timeout: 10), "They are not at their family")
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "Something else was said")
+    }
+
+    /// An invite link opened with the question up.
+    @MainActor
+    func testAnInviteLinkWhileItAsksAboutGoingBack() {
+        let app = open("four", appearance: .light)
+        askToGoBack(in: app)
+        XCUIDevice.shared.system.open(URL(string: "mealplanner://join/K7M2PQ")!)
+        let already = app.alerts["You're already in a household."]
+        XCTAssertTrue(already.waitForExistence(timeout: 10), "The link was lost")
+        _ = waitUntilStill(already)
+        already.buttons["OK"].tap()
+        XCTAssertTrue(already.waitForNonExistence(timeout: 5))
+        // If the link put the app away first, the question went then.
+        if app.alerts[backToStart].waitForExistence(timeout: 3) { answer("Keep going", in: app) }
+        XCTAssertTrue(app.buttons["That's everyone"].isEnabled)
+        for person in nine.prefix(4) { XCTAssertTrue(app.buttons[person].isEnabled, "\(person) is locked") }
+        askToGoBack(in: app)
+        answer("Clear and go back", in: app)
+        assertAtTheStart(app)
     }
 
     // MARK: A pointer

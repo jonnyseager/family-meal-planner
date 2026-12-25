@@ -725,16 +725,6 @@ final class FamilyTests: XCTestCase {
         choice.tap()
     }
 
-    @MainActor
-    private func assertAlert(
-        _ title: String, saying message: String, buttons: [String], in app: XCUIApplication, line: UInt = #line
-    ) {
-        let alert = app.alerts[title]
-        XCTAssertTrue(alert.waitForExistence(timeout: 10), "\"\(title)\" was not said", line: line)
-        XCTAssertTrue(alert.staticTexts[message].exists, "It says something else", line: line)
-        XCTAssertEqual(Set(alert.buttons.allElementsBoundByIndex.map(\.label)), Set(buttons), line: line)
-    }
-
     private let signOut = "Sign out of Meal Planner on this device?"
     private let leave = "Leave this household?"
 

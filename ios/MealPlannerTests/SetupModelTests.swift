@@ -31,13 +31,13 @@ final class SetupModelTests {
     }
 
     /// A model for a signed-in adult whose household has nobody in it yet.
-    private func model() async -> SetupModel {
+    private func model(patience: Duration = .seconds(10)) async -> SetupModel {
         await households.set(household: summary(memberCount: 0))
         let app = app
         Task { await app.start() }
         auth.send(true)
         await eventually { app.phase == .setup }
-        return SetupModel(app: app)
+        return SetupModel(app: app, patience: patience)
     }
 
     /// Answers every question from wherever the model is, and stops on `step`.
@@ -1356,5 +1356,412 @@ final class SetupModelTests {
         #expect(await finish.value)
         #expect(app.setupNotice == nil)
         #expect(saved == nil)
+    }
+
+    // MARK: 14. Going back to the start
+
+    private let offline = "You're offline. Check your connection and try again."
+    private let wentWrong = "Something went wrong. Try again."
+
+    /// Sam with a nut allergy and Leo, on the family step, and nobody's details open.
+    private func withAnswers(patience: Duration = .seconds(10)) async -> SetupModel {
+        SetupDraft(people: [
+            DraftPerson(name: "Sam", allergies: [.nuts], isMe: true), DraftPerson(name: "Leo", age: .y),
+        ]).save(to: defaults)
+        return await model(patience: patience)
+    }
+
+    private func timesAsked(_ call: FakeHouseholds.Call) async -> Int {
+        await households.calls.count { $0 == call }
+    }
+
+    /// Lets anything already started finish, before saying that nothing happened.
+    private func settle() async {
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+
+    /// Reads the household while everything is held, and gives this answer.
+    private func read(_ answer: HouseholdSummary?) async {
+        let index = await households.heldCurrent
+        let app = app
+        let read = Task { await app.refresh() }
+        await eventually { await households.heldCurrent == index + 1 }
+        await households.resolveCurrent(index, with: .success(answer))
+        _ = await read.value
+    }
+
+    /// Asks to go back, with everything held, and waits until the server has been asked to do it.
+    private func beginLeaving(_ model: SetupModel) async -> Task<Void, Never> {
+        let here = await households.household
+        await households.hold()
+        let index = await households.heldCurrent
+        let leave = Task { await model.leaveSetup() }
+        await eventually { await households.heldCurrent == index + 1 }
+        await households.resolveCurrent(index, with: .success(here))
+        await eventually { await timesAsked(.leave) == 1 }
+        return leave
+    }
+
+    /// The first screen of all, and the family step with nobody open.
+    @Test func theWayOutIsOnTheFirstScreenAndTheFamilyStep() async throws {
+        let model = await model()
+        #expect(model.isStarting && model.openPersonID != nil)
+        #expect(model.canLeave)
+        // With the name only half typed too: "Done" is not a way out of setup.
+        model.draft.people[0].name = "Sam"
+        #expect(model.canLeave)
+        model.closePerson()
+        #expect(model.canLeave)
+
+        // "Done" is the way out of anyone's details opened later, their own among them.
+        model.openPerson(model.draft.people[0].id)
+        #expect(!model.canLeave)
+        model.closePerson()
+        #expect(model.canLeave)
+        model.addPerson()
+        #expect(!model.canLeave)
+        model.removePerson(try #require(model.openPersonID))
+        #expect(model.canLeave)
+    }
+
+    @Test(arguments: [SetupStep.together, .lunch, .snacks, .shop, .budget, .confirm])
+    func thereIsNoWayOutFromTheLaterSteps(step: SetupStep) async {
+        let model = await withAnswers()
+        walk(model, to: step)
+        #expect(!model.canLeave)
+        await model.leaveSetup()
+        #expect(await timesAsked(.leave) == 0)
+        #expect(app.phase == .setup)
+    }
+
+    @Test func nobodyLeavesWhileTheFamilyIsBeingSavedOrOnceItHasBeen() async {
+        let model = await readyToFinish()
+        await households.hold()
+        let finish = Task { await model.finish() }
+        await eventually { await households.sent.count == 1 }
+        // Whatever the screen may do.
+        for _ in 0..<2 {
+            #expect(model.isLocked && !model.canLeave)
+            await model.leaveSetup()
+            #expect(await timesAsked(.leave) == 0)
+            if model.isSaving {
+                await households.release()
+                await eventually { await households.heldCurrent == 1 }
+                await households.resolveCurrent(0, with: .failure(ServiceError.offline))
+                #expect(await finish.value == false)
+            }
+        }
+    }
+
+    /// Another adult may have set it up since it was last read, so it is read again first.
+    @Test func leavingClearsTheDraft() async throws {
+        let model = await withAnswers()
+        await model.leaveSetup()
+        #expect(app.phase == .needsHousehold)
+        #expect(await households.calls == [.current, .current, .leave])
+        #expect(saved == nil)
+        #expect(app.setupNotice == nil)
+        #expect(model.leaveError == nil)
+
+        // As a field lets go, iOS can still put its last word right.
+        model.draft.people[0].name = "Samantha"
+        #expect(saved == nil)
+
+        // They start again with nobody.
+        await households.set(household: summary(memberCount: 0))
+        await app.refresh()
+        #expect(app.phase == .setup)
+        let next = SetupModel(app: app)
+        #expect(next.isStarting)
+        #expect(next.draft.people.map(\.name) == [""])
+        #expect(next.draft.people.map(\.allergies) == [[]])
+    }
+
+    @Test(arguments: [false, true])
+    func aFailedLeaveKeepsEveryAnswer(isFirstScreen: Bool) async throws {
+        let model = isFirstScreen ? await model() : await withAnswers()
+        model.draft.people[0].name = "Sam"
+        model.draft.people[0].allergies = [.nuts, .egg]
+        let (before, open) = (model.draft, model.openPersonID)
+        #expect((open != nil) == isFirstScreen)
+        await households.fail(.leave, with: ServiceError.offline)
+        await model.leaveSetup()
+        #expect(model.leaveError == offline)
+        #expect(app.phase == .setup)
+        #expect(model.draft == before)
+        #expect(saved == before)
+        #expect(model.openPersonID == open)
+
+        // Everything works again as it did.
+        #expect(!model.isLocked && !model.isLeaving && model.canLeave)
+        model.draft.people[0].name = "Samuel"
+        #expect(saved?.people[0].name == "Samuel")
+
+        await households.fail(.leave, with: nil)
+        await model.leaveSetup()
+        #expect(model.leaveError == nil)
+        #expect(app.phase == .needsHousehold)
+        #expect(saved == nil)
+    }
+
+    /// They are out of it already, and in a family. That is not what they asked to leave, and there is nothing
+    /// to tell them, as they said that the answers could go.
+    @Test func aFamilyTheyHaveJoinedSinceIsNotLeft() async {
+        let model = await withAnswers()
+        await households.set(household: summary(memberCount: 3))
+        await model.leaveSetup()
+        #expect(await timesAsked(.leave) == 0)
+        #expect(app.phase == .ready)
+        #expect(saved == nil)
+        #expect(app.setupNotice == nil)
+        #expect(model.leaveError == nil)
+    }
+
+    /// Another adult has set it up since it was last read, and leaving it now could delete their family. The app
+    /// goes on to it, and has its own words for that.
+    @Test func aHouseholdSetUpByAnotherAdultIsNotLeft() async {
+        let model = await withAnswers()
+        let here = await households.household
+        await households.set(household: here.map {
+            HouseholdSummary(id: $0.id, name: $0.name, memberCount: 2, myMemberID: nil)
+        })
+        await model.leaveSetup()
+        #expect(await timesAsked(.leave) == 0)
+        #expect(app.phase == .ready)
+        #expect(app.setupNotice == .alreadySetUp)
+        #expect(model.leaveError == nil)
+        #expect(!model.isLeaving)
+    }
+
+    @Test(arguments: [ServiceError.offline, .unexpected("what the server said")])
+    func nothingIsLeftWhenTheHouseholdCannotBeRead(failure: ServiceError) async {
+        let model = await withAnswers()
+        let before = model.draft
+        await households.fail(current: failure)
+        await model.leaveSetup()
+        #expect(model.leaveError == failure.message)
+        #expect(await timesAsked(.leave) == 0)
+        #expect(app.phase == .setup)
+        #expect(saved == before)
+        #expect(!model.isLocked)
+
+        // No leave was sent. So if the household goes later on by itself, the answers stay.
+        await households.fail(current: nil)
+        await households.set(household: nil)
+        await app.refresh()
+        #expect(app.phase == .needsHousehold)
+        #expect(saved == before)
+    }
+
+    @Test func aReadThatNeverAnswersIsGivenUpOn() async {
+        let model = await withAnswers(patience: .milliseconds(100))
+        let before = model.draft
+        await households.hold()
+        await model.leaveSetup()
+        #expect(model.leaveError == offline)
+        #expect(!model.isLocked)
+        #expect(saved == before)
+
+        // The answer comes after all. That is too late to leave on, whatever it says.
+        await households.resolveCurrent(0, with: .success(households.household))
+        await settle()
+        #expect(await timesAsked(.leave) == 0)
+        #expect(app.phase == .setup)
+        #expect(saved == before)
+    }
+
+    /// They are out already: they left on another device, say. They have said that the answers can go.
+    @Test func beingOutAlreadyIsAsGoodAsLeaving() async {
+        let model = await withAnswers()
+        await households.set(household: nil)
+        await model.leaveSetup()
+        #expect(await timesAsked(.leave) == 0)
+        #expect(app.phase == .needsHousehold)
+        #expect(saved == nil)
+        #expect(app.setupNotice == nil)
+        #expect(model.leaveError == nil)
+    }
+
+    /// Or in another one that is still to be set up. It is not what they asked to leave, and the answers
+    /// that they said could go don't go into it.
+    @Test func aHouseholdTheyDidNotAskAboutIsNotLeft() async {
+        let model = await withAnswers()
+        await households.set(household: summary(memberCount: 0))
+        await model.leaveSetup()
+        #expect(await timesAsked(.leave) == 0)
+        #expect(app.phase == .setup)
+        #expect(saved == nil)
+        #expect(model.leaveError == nil)
+        model.draft.people[0].name = "Samantha"
+        #expect(saved == nil, "The answers for one household were saved for the next")
+    }
+
+    /// The server did it, and only the reply was lost.
+    @Test func aLeaveThatWorkedAfterAllSaysNothing() async {
+        let model = await withAnswers()
+        let leave = await beginLeaving(model)
+        await households.fail(.leave, with: ServiceError.offline)
+        await households.release()
+        await eventually { await households.heldCurrent == 2 }
+        #expect(model.isLeaving, "Whether they are out is not known yet")
+        await households.resolveCurrent(1, with: .success(nil))
+        await leave.value
+        #expect(app.phase == .needsHousehold)
+        #expect(saved == nil)
+        #expect(model.leaveError == nil)
+    }
+
+    /// As above, but whether they are out can't be read for a while either.
+    @Test func whetherTheyAreOutIsNotWaitedForForEver() async {
+        let model = await withAnswers(patience: .milliseconds(100))
+        let leave = await beginLeaving(model)
+        await households.fail(.leave, with: ServiceError.offline)
+        await households.release()
+        await leave.value
+        #expect(model.leaveError == offline)
+        #expect(!model.isLocked)
+        #expect(saved != nil)
+        await households.resolveCurrent(1, with: .success(nil))
+        await eventually { app.phase == .needsHousehold }
+        #expect(saved == nil)
+    }
+
+    /// A read shows that they are out before the reply comes, and they start again.
+    @Test(arguments: [false, true])
+    func aLateReplySaysNothingInTheNextHousehold(fails: Bool) async {
+        let model = await withAnswers()
+        let leave = await beginLeaving(model)
+        if fails { await households.fail(.leave, with: ServiceError.offline) }
+        await read(nil)
+        #expect(saved == nil)
+        await read(summary(memberCount: 0))
+        let next = SetupModel(app: app)
+        next.draft.people[0].name = "Ana"
+        await households.release()
+        if fails {
+            await eventually { await households.heldCurrent == 4 }
+            await households.resolveCurrent(3, with: .failure(ServiceError.offline))
+        }
+        await leave.value
+        #expect(model.leaveError == nil)
+        #expect(app.phase == .setup)
+        #expect(saved?.people.map(\.name) == ["Ana"])
+        model.draft.people[0].name = "Samantha"
+        #expect(saved?.people.map(\.name) == ["Ana"], "The old answers were saved for the next household")
+    }
+
+    /// It joined a leave that was already out, about the household before this one.
+    @Test func aLeaveThatWasAboutAnotherHouseholdIsAFailure() async throws {
+        await households.set(household: summary(memberCount: 3))
+        let app = app
+        Task { await app.start() }
+        auth.send(true)
+        await eventually { app.phase == .ready }
+        await households.hold()
+        let old = Task { try await app.leaveHousehold() }
+        await eventually { await timesAsked(.leave) == 1 }
+        await read(nil)
+        let started = summary(memberCount: 0)
+        await read(started)
+        let model = SetupModel(app: app)
+        model.draft.people[0].name = "Sam"
+
+        let leave = Task { await model.leaveSetup() }
+        await eventually { await households.heldCurrent == 3 }
+        await households.resolveCurrent(2, with: .success(started))
+        await settle()
+        #expect(model.isLeaving)
+        await households.release()
+        try await old.value
+        await leave.value
+        #expect(await timesAsked(.leave) == 1)
+        #expect(app.phase == .setup)
+        #expect(model.leaveError == wentWrong)
+        #expect(saved?.people.map(\.name) == ["Sam"])
+    }
+
+    @Test func nothingChangesWhileTheyAreLeavingAndASecondTapSendsNothing() async {
+        let model = await withAnswers()
+        let before = model.draft
+        let leave = await beginLeaving(model)
+        #expect(model.isLeaving && model.isLocked && !model.canLeave)
+        await model.leaveSetup()
+        #expect(await households.heldCurrent == 1)
+
+        let (sam, leo) = (model.draft.people[0].id, model.draft.people[1].id)
+        model.draft.people[0].allergies = []
+        model.edit(sam) { $0.name = "Samantha" }
+        model.setMe(true, for: leo)
+        model.addPerson()
+        model.removePerson(leo)
+        model.openPerson(leo)
+        model.next()
+        #expect(model.draft == before)
+        #expect(saved == before)
+        #expect(model.step == .family)
+        #expect(model.openPersonID == nil)
+
+        await households.release()
+        await leave.value
+        #expect(await timesAsked(.leave) == 1)
+        #expect(app.phase == .needsHousehold)
+        #expect(!model.isLeaving)
+    }
+
+    /// The first screen, with "Done" and the way back both on it.
+    @Test func doneDoesNothingWhileTheyAreLeaving() async throws {
+        let model = await model()
+        model.draft.people[0].name = "Sam"
+        let leave = await beginLeaving(model)
+        let me = try #require(model.openPersonID)
+        model.closePerson()
+        #expect(model.openPersonID == me)
+        #expect(model.isStarting)
+        await households.release()
+        await leave.value
+    }
+
+    enum Moment: CaseIterable { case whileReading, whileLeaving, whileReadingAgain }
+
+    /// Signed out in the middle of it, wherever it had got to. Nothing is sent for whoever signs in next, who
+    /// may be the same person in the same household.
+    @Test(arguments: Moment.allCases, [false, true])
+    func aSignOutWhileLeavingEndsIt(moment: Moment, isSameHousehold: Bool) async {
+        let model = await withAnswers()
+        let here = await households.household
+        let leave: Task<Void, Never>
+        if moment == .whileReading {
+            await households.hold()
+            leave = Task { await model.leaveSetup() }
+            await eventually { await households.heldCurrent == 1 }
+        } else {
+            leave = await beginLeaving(model)
+            if moment == .whileReadingAgain {
+                await households.fail(.leave, with: ServiceError.offline)
+                await households.release()
+                await eventually { await households.heldCurrent == 2 }
+            }
+        }
+        await signOut()
+        #expect(app.setupNotice == .signedOut)
+        #expect(saved == nil)
+
+        // The next person's household is read, and it is still to be set up too.
+        auth.send(true)
+        let index = moment == .whileReadingAgain ? 2 : 1
+        await eventually { await households.heldCurrent == index + 1 }
+        await households.resolveCurrent(index, with: .success(isSameHousehold ? here : summary(memberCount: 0)))
+        await eventually { app.phase == .setup }
+        let sent = await timesAsked(.leave)
+        let next = SetupModel(app: app)
+        next.draft.people[0].name = "Ana"
+
+        // What was being waited for answers only now.
+        await households.set(household: here)
+        await households.stopHolding()
+        await leave.value
+        #expect(await timesAsked(.leave) == sent)
+        #expect(model.leaveError == nil)
+        #expect(!next.isLocked)
     }
 }

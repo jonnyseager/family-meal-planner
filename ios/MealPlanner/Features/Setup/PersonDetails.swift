@@ -147,19 +147,21 @@ struct PersonDetails: View {
     private func footer(for person: DraftPerson) -> some View {
         let name = person.trimmedName.isEmpty ? "this person" : person.trimmedName
         return VStack(spacing: Space.xs) {
-            PrimaryButton("Done", isEnabled: model.canClosePerson) {
+            PrimaryButton("Done", isEnabled: model.canClosePerson && !model.isLocked) {
                 putKeyboardAway()
                 model.closePerson()
             }
             if model.canRemove(id) {
                 TextLink("Remove \(name)", isDestructive: true) {
-                    // Before anything is asked, or the keyboard would come back after it.
-                    putKeyboardAway()
-                    if model.removalNeedsAsking(id) { isAskingToRemove = true } else { model.removePerson(id) }
+                    model.whileOpen(id) {
+                        // Before anything is asked, or the keyboard would come back after it.
+                        putKeyboardAway()
+                        if model.removalNeedsAsking(id) { isAskingToRemove = true } else { model.removePerson(id) }
+                    }
                 }
                 // Not a `confirmationDialog`, which has no Cancel to see: it points at the link instead.
                 .alert("Remove \(name)?", isPresented: $isAskingToRemove) {
-                    Button("Remove", role: .destructive) { model.removePerson(id) }
+                    Button("Remove", role: .destructive) { model.whileOpen(id) { model.removePerson(id) } }
                     Button("Cancel", role: .cancel) {}
                 }
             }

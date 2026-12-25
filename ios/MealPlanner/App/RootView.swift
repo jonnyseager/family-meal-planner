@@ -5,7 +5,7 @@ struct RootView: View {
     let app: AppModel
     /// Between one alert coming down and the next going up. Tests make it long, to see who waits.
     private let alertGap: Duration
-    /// Here and not on the Family tab, which may not be in front by the time there is something to say.
+    /// Here and not on a screen of its own, which may not be in front by the time there is something to say.
     @State private var leaving: LeavingModel
     @State private var table = Table()
     /// The alert that is up. It follows `wantedAlert`.
@@ -125,9 +125,11 @@ struct RootView: View {
             case .signedOut:
                 SignInView(auth: app.auth)
             case .needsHousehold:
-                CreateOrJoinView(app: app)
+                CreateOrJoinView(app: app, leaving: leaving)
             case .setup:
-                SetupFlowView(app: app)
+                SetupFlowView(app: app, leaving: leaving)
+                    // In another household they start afresh. The answers for the last one are not for it.
+                    .id(app.householdID)
             case .pickMe:
                 WhichIsYouView(app: app)
             case .ready:

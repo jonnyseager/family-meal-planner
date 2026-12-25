@@ -545,6 +545,120 @@ struct AppModelTests {
         #expect(app.setupNotice == nil)
     }
 
+    // MARK: Leaving, when the reply is late or lost
+
+    /// Asks to leave from setup with an allergy given, and no reply comes: only that they are offline.
+    private func leaveWithNoReply() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 0), phase: .setup)
+        await households.fail(.leave, with: ServiceError.offline)
+        await #expect(throws: ServiceError.offline) { try await app.leaveHousehold() }
+        #expect(SetupDraft.isSaved(in: defaults))
+    }
+
+    /// The server did it before the reply was lost, so the answers are as unwanted as if it had come.
+    /// By now they may even have started again on another device.
+    @Test(arguments: [false, true])
+    func aLeaveWithNoReplyClearsTheAnswersOnceTheyAreSeenToBeOut(isInAnother: Bool) async {
+        await leaveWithNoReply()
+        await households.set(household: isInAnother ? summary(memberCount: 0) : nil)
+        await app.refresh()
+        #expect(app.phase == (isInAnother ? .setup : .needsHousehold))
+        #expect(!SetupDraft.isSaved(in: defaults))
+        #expect(app.setupNotice == nil)
+        #expect(relaunched().setupNotice == nil)
+    }
+
+    /// It never got there. Nothing is cleared, and that leave is over: if the household goes later on by
+    /// itself, the answers given in it are kept as they always are.
+    @Test func aLeaveWithNoReplyThatDidNothingClearsNothing() async {
+        await leaveWithNoReply()
+        await app.refresh()
+        #expect(app.phase == .setup)
+        #expect(SetupDraft.load(from: defaults)?.people.map(\.allergies) == [[.nuts]])
+
+        await households.set(household: nil)
+        await app.refresh()
+        #expect(app.phase == .needsHousehold)
+        #expect(SetupDraft.load(from: defaults)?.people.map(\.allergies) == [[.nuts]])
+    }
+
+    /// The first read after it failed too, so whether they are out was not known until much later.
+    @Test func aLeaveWithNoReplyIsRememberedUntilItIsKnown() async {
+        await leaveWithNoReply()
+        await households.fail(current: ServiceError.offline)
+        await app.refresh()
+        #expect(app.phase == .setup)
+        #expect(SetupDraft.isSaved(in: defaults))
+        await households.fail(current: nil)
+        await households.set(household: nil)
+        await app.refresh()
+        #expect(app.phase == .needsHousehold)
+        #expect(!SetupDraft.isSaved(in: defaults))
+    }
+
+    /// The answers go with the read, and not only when the reply comes, which may be a minute later or
+    /// never. By then there may be new ones, begun in the next household, and those stay.
+    @Test(arguments: [false, true])
+    func aReadThatShowsThemOutClearsTheAnswersBeforeTheReply(replyIsLost: Bool) async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 0), phase: .setup)
+        if replyIsLost { await households.fail(.leave, with: ServiceError.offline) }
+        let leave = await beginLeaving()
+        await read(nil)
+        #expect(app.phase == .needsHousehold)
+        #expect(!SetupDraft.isSaved(in: defaults))
+        #expect(app.setupNotice == nil)
+
+        await read(summary(memberCount: 0))
+        #expect(app.phase == .setup)
+        leftOverDraft()
+        await households.release()
+        _ = try? await leave.value
+        #expect(app.phase == .setup)
+        #expect(SetupDraft.isSaved(in: defaults))
+        await read(nil)
+        #expect(SetupDraft.isSaved(in: defaults), "The old leave cleared the answers of the next household")
+    }
+
+    /// A read that was already out can say that they are still in, while the leave is on its way.
+    @Test func aReadThatShowsThemStillInDoesNotEndALeaveThatIsOut() async {
+        leftOverDraft()
+        let household = summary(memberCount: 0)
+        await startSignedIn(household, phase: .setup)
+        let leave = await beginLeaving()
+        await read(household)
+        #expect(SetupDraft.isSaved(in: defaults))
+        await read(nil)
+        #expect(app.phase == .needsHousehold)
+        #expect(!SetupDraft.isSaved(in: defaults))
+        await households.release()
+        _ = try? await leave.value
+    }
+
+    /// Whether the last adult got out is nothing to the next one, who is in another household and is still
+    /// owed the news that answers were cleared.
+    @Test func aLeaveWithNoReplyIsForgottenAtTheNextSignIn() async {
+        await leaveWithNoReply()
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        #expect(app.setupNotice == .signedOut)
+        await households.set(household: summary(memberCount: 0))
+        auth.send(true)
+        await eventually { app.phase == .setup }
+        #expect(app.setupNotice == .signedOut)
+    }
+
+    /// Nobody asked to leave from here.
+    @Test func aHouseholdThatGoesByItselfKeepsTheAnswers() async {
+        leftOverDraft()
+        await startSignedIn(summary(memberCount: 0), phase: .setup)
+        await households.set(household: nil)
+        await app.refresh()
+        #expect(app.phase == .needsHousehold)
+        #expect(SetupDraft.isSaved(in: defaults))
+    }
+
     /// Read before the server acted on the leave, the household they were in would stay on screen.
     @Test func aLeaveThatEndsAfterSigningBackInReadsTheHouseholdAgain() async throws {
         let household = summary(memberCount: 3)
@@ -945,6 +1059,48 @@ struct AppModelTests {
         await #expect(throws: ServiceError.offline) { try await auth.signOut() }
         var changes = auth.sessionChanges.makeAsyncIterator()
         #expect(await changes.next() == true)
+    }
+
+    /// The way out of setup, when it fails.
+    @Test func theOfflineSetupThatCannotBeLeft() async throws {
+        let stuck = OfflineHouseholds(scenario: "setupstuck")
+        let before = try #require(try await stuck.current())
+        #expect(before.memberCount == 0)
+        await #expect(throws: ServiceError.offline) { try await stuck.leave() }
+        #expect(try await stuck.current() == before)
+
+        let leaves = OfflineHouseholds(scenario: "setup")
+        try await leaves.leave()
+        #expect(try await leaves.current() == nil)
+    }
+
+    /// Another device sets the family up after this one has opened setup.
+    @Test func theOfflineSetupThatAnotherDeviceFinishes() async throws {
+        let households = OfflineHouseholds(scenario: "setupelsewhere")
+        let before = try #require(try await households.current())
+        #expect(before.memberCount == 0)
+        let after = try #require(try await households.current())
+        #expect(after.id == before.id)
+        #expect(after.memberCount == (try await households.members().count))
+        #expect(after.memberCount > 0)
+    }
+
+    /// `nonestuck` is `none`, but for signing out.
+    @Test(arguments: ["none", "nonestuck", "setup", "setupstuck", "familyme", "familystuck"])
+    func whereSigningOutFailsOffline(scenario: String) async throws {
+        let app = try #require(offlineModel(arguments: ["-signedIn", scenario]))
+        Task { await app.start() }
+        await eventually { app.phase != .loading }
+        #expect((app.phase == .needsHousehold) == scenario.hasPrefix("none"))
+        let isStuck = scenario.hasSuffix("stuck")
+        do {
+            try await app.signOutByChoice()
+            #expect(!isStuck)
+        } catch {
+            #expect(isStuck)
+            #expect(ServiceError.from(error) == .offline)
+        }
+        await eventually { (app.phase == .signedOut) == !isStuck }
     }
 
     /// As on the server. A new one would look like another household.
@@ -1382,7 +1538,6 @@ struct AppModelTests {
     }
 }
 
-/// Session changes sent by hand.
 /// Holds whatever waits at it until it is opened, or for 20 seconds.
 final class Gate: Sendable {
     private let isOpen = OSAllocatedUnfairLock(initialState: false)
@@ -1398,6 +1553,7 @@ final class Gate: Sendable {
     }
 }
 
+/// Session changes sent by hand.
 final class FakeSessions: AuthServicing {
     let sessionChanges: AsyncStream<Bool>
     private let continuation: AsyncStream<Bool>.Continuation
@@ -1428,7 +1584,7 @@ actor FakeHouseholds: HouseholdServicing {
     private(set) var calls: [Call] = []
     /// The drafts `finishSetup` was given, in order.
     private(set) var sent: [SetupDraft] = []
-    private var household: HouseholdSummary?
+    private(set) var household: HouseholdSummary?
     private var people: [MemberSummary] = []
     private var currentFailure: (any Error)?
     private var actionFailure: (any Error)?

@@ -19,3 +19,25 @@ extension UIView {
         self as? Found ?? subviews.lazy.compactMap { $0.first(kind) }.first
     }
 }
+
+/// SwiftUI makes what VoiceOver would find only while something might ask for it, as a UI test does. Returns
+/// how it was, to put it back when done.
+@MainActor @discardableResult
+func setAccessibility(on isOn: Bool) throws -> Bool {
+    let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_LAZY))
+    let get = try #require(dlsym(library, "_AXSAutomationEnabled"))
+    let set = try #require(dlsym(library, "_AXSSetAutomationEnabled"))
+    let wasOn = unsafeBitCast(get, to: (@convention(c) () -> Int32).self)() != 0
+    unsafeBitCast(set, to: (@convention(c) (Int32) -> Void).self)(isOn ? 1 : 0)
+    return wasOn
+}
+
+extension NSObject {
+    /// What VoiceOver would find by this label, here or anywhere inside. To choose it, activate it.
+    @MainActor
+    func element(labelled label: String) -> NSObject? {
+        if isAccessibilityElement, accessibilityLabel == label { return self }
+        let inside = (accessibilityElements ?? []) + ((self as? UIView)?.subviews ?? [])
+        return inside.lazy.compactMap { ($0 as? NSObject)?.element(labelled: label) }.first
+    }
+}

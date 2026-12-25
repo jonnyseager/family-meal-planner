@@ -7,17 +7,18 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 @MainActor
 final class InviteModelTests {
+    private let auth = FakeSessions()
     private let households = FakeHouseholds()
     private let suite = "InviteModelTests-\(UUID())"
+    private let app: AppModel
     private let model: InviteModel
     private let old = Invite(code: "K7M2PQ", expiresAt: .distantFuture)
     private let new = Invite(code: "W4XR8T", expiresAt: .distantFuture)
     private let offline = "You're offline. Check your connection and try again."
 
     init() {
-        model = InviteModel(app: AppModel(
-            auth: FakeSessions(), households: households, defaults: UserDefaults(suiteName: suite)!
-        ))
+        app = AppModel(auth: auth, households: households, defaults: UserDefaults(suiteName: suite)!)
+        model = InviteModel(app: app)
     }
 
     deinit {
@@ -227,6 +228,9 @@ final class InviteModelTests {
         #expect(model.state == .noCode)
         #expect(!model.isReading)
         let make = Task { await model.make() }
+        await eventually { await timesAsked(.currentInvite) == 4 }
+        // The check before it is made, and not the read, which has waited longer.
+        await households.releaseLast()
         await eventually { await timesAsked(.makeInvite) == 1 }
         await households.release()
         await first.value
@@ -249,14 +253,53 @@ final class InviteModelTests {
         await model.open()
         await households.hold()
         let taps = (0..<2).map { _ in Task { await model.make() } }
+        await eventually { await timesAsked(.currentInvite) == 2 }
+        await settle()
+        #expect(model.isMaking)
+        #expect(await households.calls == [.currentInvite, .currentInvite])
+        await households.release()
         await eventually { await timesAsked(.makeInvite) == 1 }
         await settle()
         #expect(model.isMaking)
-        #expect(await timesAsked(.makeInvite) == 1)
         await households.release()
         for tap in taps { await tap.value }
+        #expect(await households.calls == [.currentInvite, .currentInvite, .makeInvite])
         #expect(model.state == .code(old))
         #expect(!model.isMaking)
+    }
+
+    /// The sheet can be left open for hours, and another adult may have made one and sent it since. Making
+    /// one now would stop it.
+    @Test func aCodeMadeByAnotherAdultIsShownAndNoneIsMade() async {
+        await model.open()
+        #expect(model.state == .noCode)
+        await households.set(invite: new)
+        await model.make()
+        #expect(model.state == .code(new))
+        #expect(model.error == nil)
+        #expect(!model.isMaking)
+        #expect(await households.calls == [.currentInvite, .currentInvite])
+
+        // Now that it has been seen, a new one is made when asked for, without checking first.
+        await model.make()
+        #expect(await households.calls == [.currentInvite, .currentInvite, .makeInvite])
+        #expect(model.state != .code(new))
+    }
+
+    @Test func nothingIsMadeWhenItCannotBeCheckedFirst() async {
+        await model.open()
+        await households.fail(.currentInvite, with: ServiceError.offline)
+        await model.make()
+        #expect(model.state == .unreadable(offline))
+        #expect(!model.isMaking)
+        #expect(await households.calls == [.currentInvite, .currentInvite])
+
+        await households.fail(.currentInvite, with: nil)
+        await model.read()
+        #expect(model.state == .noCode)
+        #expect(model.error == nil)
+        await model.make()
+        #expect(model.state == .code(old))
     }
 
     /// The sheet is closed while it is being made, and opened again.
@@ -368,6 +411,68 @@ final class InviteModelTests {
         await model.read()
         #expect(model.state == .code(old))
         #expect(model.error == offline)
+    }
+
+    // MARK: A failure that may mean they are out
+
+    /// Signed in, in a household.
+    private func signIn() async {
+        await households.set(household: summary(memberCount: 2))
+        let app = app
+        Task { await app.start() }
+        auth.send(true)
+        await eventually { app.phase == .ready }
+        #expect(await timesAsked(.current) == 1)
+    }
+
+    enum Asking: CaseIterable { case opening, checking, making, checkingAfterwards }
+
+    /// Out of the household on another device, or signed out, nothing about codes can work. With no
+    /// connection that can't be found out either.
+    @Test(arguments: Asking.allCases, [ServiceError.unexpected("no household"), .offline])
+    func aFailureReadsTheHouseholdAgainUnlessOffline(asking: Asking, failure: ServiceError) async {
+        await signIn()
+        if asking == .making || asking == .checkingAfterwards { await households.set(invite: old) }
+        if asking != .opening { await model.open() }
+        switch asking {
+        case .opening, .checking: await households.fail(.currentInvite, with: failure)
+        case .making: await households.fail(.makeInvite, with: failure)
+        case .checkingAfterwards: await households.fail(action: failure)
+        }
+        if asking == .opening { await model.open() } else { await model.make() }
+        #expect(await timesAsked(.current) == (failure == .offline ? 1 : 2))
+        #expect(model.state == (asking == .making ? .code(old) : .unreadable(failure.message)))
+        #expect(model.error == (asking == .making ? failure.message : nil))
+        #expect(!model.isMaking && !model.isReading)
+    }
+
+    @Test func aFailureTakesThemToTheRightScreenWhenTheyAreOut() async {
+        await signIn()
+        await households.set(household: nil)
+        await households.fail(.currentInvite, with: ServiceError.unexpected("no household"))
+        await model.open()
+        #expect(app.phase == .needsHousehold)
+    }
+
+    /// Read again meanwhile, with an answer. The one that failed says nothing after that.
+    @Test func aFailedReadSaysNothingOnceANewerOneHasAnswered() async {
+        await signIn()
+        await households.set(invite: old)
+        await households.fail(.currentInvite, with: ServiceError.unexpected("no household"))
+        await households.hold()
+        let first = Task { await model.read() }
+        await eventually { await timesAsked(.currentInvite) == 1 }
+        await households.release()
+        await eventually { await households.heldCurrent == 1 }
+        await households.fail(.currentInvite, with: nil)
+        let second = Task { await model.read() }
+        await eventually { await timesAsked(.currentInvite) == 2 }
+        await households.release()
+        await second.value
+        #expect(model.state == .code(old))
+        await households.resolveCurrent(0, with: .success(summary(memberCount: 2)))
+        await first.value
+        #expect(model.state == .code(old))
     }
 
     @Test func openingAgainForgetsWhatFailed() async {

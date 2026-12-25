@@ -5,9 +5,9 @@ struct CreateOrJoinView: View {
     private let app: AppModel
     @State private var model: CreateOrJoinModel
 
-    init(app: AppModel) {
+    init(app: AppModel, leaving: LeavingModel) {
         self.app = app
-        _model = State(initialValue: CreateOrJoinModel(app: app))
+        _model = State(initialValue: CreateOrJoinModel(app: app, leaving: leaving))
     }
 
     var body: some View {
@@ -23,6 +23,8 @@ struct CreateOrJoinView: View {
                 choices
             }
         }
+        // On an iPhone "Sign out" comes up where "Back" was, and asks nothing.
+        .modifier(DoubleTapGuard { [model] in [model.isNotRead, model.isJoining] })
         // A link may have opened the app, arrive while this is showing, or have had to wait.
         .onChange(of: app.pendingInviteCode, initial: true) { model.takePendingCode() }
         .onChange(of: model.isBusy) { model.takePendingCode() }
@@ -56,6 +58,13 @@ struct CreateOrJoinView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+
+            TextLink(
+                "Sign out", after: "Wrong account?", isEnabled: !model.isBusy,
+                progressLabel: model.isSigningOut ? LeavingModel.Step.signingOut.label : nil
+            ) {
+                Task { await model.signOut() }
+            }
         }
         .tableScene(.start)
     }

@@ -16,7 +16,8 @@ final class SetupModel {
     static let budgetRange = 10...500
     static let snackRange = 0...3
 
-    /// Every change is saved. It can't be changed while it is being sent, or once it has been.
+    /// Every change is saved. It can't be changed while it is being sent, or once it has been, or on the way
+    /// back to the start.
     var draft: SetupDraft {
         get { storedDraft }
         set {
@@ -43,6 +44,10 @@ final class SetupModel {
     /// The server has a family for this household, and not always this one. Nothing more is sent.
     private(set) var isSaved = false
     private(set) var error: String?
+    /// On the way back to the start: out of the household, and the answers cleared.
+    private(set) var isLeaving = false
+    /// Why the last try at that failed, and they are still in setup.
+    private(set) var leaveError: String?
 
     var canContinue: Bool {
         switch step {
@@ -69,14 +74,22 @@ final class SetupModel {
     private let app: AppModel
     private var defaults: UserDefaults { app.defaults }
     private let signOutCount: Int
+    /// The one that this family is for.
+    private let household: UUID?
+    private let patience: Duration
     /// The family this model holds belongs to a session that has ended.
     private var isSignedOut: Bool { app.signOutCount != signOutCount }
-    /// Nothing can be changed while the family is being saved, or after.
-    var isLocked: Bool { isSaving || isSaved }
+    /// The household is still there to be set up, by the adult who began it here.
+    private var isStillToDo: Bool { !isSignedOut && app.phase == .setup && app.householdID == household }
+    /// Nothing can be changed while the family is being saved, or after, or on the way back to the start.
+    var isLocked: Bool { isSaving || isSaved || isLeaving }
 
-    init(app: AppModel) {
+    /// `patience` is how long each read of the household is waited for on the way back to the start.
+    init(app: AppModel, patience: Duration = .seconds(10)) {
         self.app = app
+        self.patience = patience
         signOutCount = app.signOutCount
+        household = app.householdID
         if let saved = SetupDraft.load(from: app.defaults) {
             storedDraft = Self.withOneMe(saved)
             isStarting = false
@@ -93,8 +106,8 @@ final class SetupModel {
         let new = withMeBack(Self.withOneMe(draft, before: storedDraft))
         if Self.allergyCheck(new) != Self.allergyCheck(storedDraft) { isTicked = false }
         storedDraft = new
-        // Holds allergy data: not once a sign-out, or the end of setup, has cleared it.
-        if !isSignedOut, app.phase == .setup { new.save(to: defaults) }
+        // Holds allergy data: not once a sign-out, leaving, or the end of setup has cleared it.
+        if isStillToDo { new.save(to: defaults) }
     }
 
     /// Someone who stopped being me only because of a child's age is me again with an adult's,
@@ -225,6 +238,31 @@ final class SetupModel {
         guard !isLocked, let index = draft.people.firstIndex(where: { $0.id == id }) else { return }
         guard !isMe || draft.people[index].age == .a else { return }
         draft.people[index].isMe = isMe
+    }
+
+    // MARK: Going back to the start
+
+    /// The first step has a way back too, to where a household is started or joined. So does the first screen
+    /// of all. It is not on anyone's details opened later, where "Done" is the way out.
+    var canLeave: Bool {
+        !isLocked && step == .family && (openPersonID == nil || isStarting)
+    }
+
+    /// Takes them out of the household and clears the answers. It goes by whether they are still in setup and
+    /// not by what came back, as the reply can be lost. If they are, nothing has been cleared.
+    func leaveSetup() async {
+        guard canLeave, isStillToDo else { return }
+        leaveError = nil
+        isLeaving = true
+        defer { isLeaving = false }
+        // A leave that was already out can end well, and have been about the household before this one.
+        var why = ServiceError.unexpected("still in setup")
+        do {
+            try await app.leaveSetup(patience: patience)
+        } catch {
+            why = ServiceError.from(error)
+        }
+        if isStillToDo { leaveError = why.message }
     }
 
     // MARK: Finishing

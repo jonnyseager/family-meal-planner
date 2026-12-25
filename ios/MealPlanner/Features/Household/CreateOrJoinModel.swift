@@ -1,6 +1,7 @@
 import Observation
 
-/// Starting a household, or joining one with an invite code. One thing happens at a time.
+/// Starting a household, or joining one with an invite code. One thing happens at a time, and signing out is
+/// one of them.
 @Observable @MainActor
 final class CreateOrJoinModel {
     /// A call that is being waited for, and what to say about it.
@@ -27,7 +28,8 @@ final class CreateOrJoinModel {
     private(set) var error: String?
     private(set) var progress: Progress?
 
-    var isBusy: Bool { progress != nil }
+    var isBusy: Bool { progress != nil || leaving.step != nil }
+    var isSigningOut: Bool { leaving.step == .signingOut }
     /// The code on screen has been refused, or can't be one. Not so when the try failed for
     /// another reason.
     var isCodeWrong: Bool { error == ServiceError.codeDoesNotWork.message }
@@ -36,9 +38,18 @@ final class CreateOrJoinModel {
     var announcement: String? { error ?? (isIn ? app.loadError : nil) }
 
     private let app: AppModel
+    private let leaving: LeavingModel
 
-    init(app: AppModel) {
+    /// `leaving` is `RootView`'s, which shows what it asks and says.
+    init(app: AppModel, leaving: LeavingModel? = nil) {
         self.app = app
+        self.leaving = leaving ?? LeavingModel(app: app)
+    }
+
+    /// "Wrong account? Sign out".
+    func signOut() async {
+        guard !isBusy else { return }
+        await leaving.signOutFromTheStart()
     }
 
     func showJoin() {

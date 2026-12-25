@@ -4,7 +4,8 @@ import notify
 
 /// The model for a launch that must never use the network, or nil for an ordinary one.
 /// `-signedOut` shows sign-in. `-signedIn none` is an adult with no household, whose one good
-/// invite code is K7M2PQ. `-signedIn offline` can't read the household.
+/// invite code is K7M2PQ. `nonestuck` is too, but signing out fails there as offline.
+/// `-signedIn offline` can't read the household.
 /// `-signedIn crowd` has just joined one with four adults, one with a long name, and linking
 /// always fails as offline. `-signedIn nolist` has just joined one whose people can't be read the
 /// first time. `-signedIn reconnects` can't read the household the first time, and then has none.
@@ -20,6 +21,11 @@ import notify
 /// saved does, and `setupexists` too but the send finds that there is a family already. The state
 /// of the Darwin notification `uk.familymealplanner.offline.sends` is how many times a family has
 /// been sent. The people are then the ones that were sent.
+///
+/// For the way back out of setup: `setup` can be left, and `-holdCalls` holds that up. `setupstuck` is as
+/// `setup`, but leaving and signing out fail there as offline. `setupelsewhere` is too, but every read of the
+/// household after the first finds that another device has set the family up. `-signedIn none` or `nonestuck`
+/// with a `-setupDraft` still has the answers for a household that went by itself.
 ///
 /// For the Family page: `-signedIn family` is in a household of Sam, Alex (vegetarian), Leo (4 to 6,
 /// nuts) and Mia (toddler, dairy), and has not said who they are. `familyme` is Sam there, the only
@@ -53,13 +59,18 @@ func offlineModel(arguments: [String]) -> AppModel? {
     // One for both, or a call released in one would leave the next in the other released already.
     let hold = arguments.contains("-holdCalls") ? OfflineHold() : nil
     let app = AppModel(
-        auth: OfflineAuth(isSignedIn: scenario != nil, canSignOut: scenario != "familystuck", hold: hold),
+        auth: OfflineAuth(isSignedIn: scenario != nil, canSignOut: !isStuck(scenario), hold: hold),
         households: OfflineHouseholds(scenario: scenario, hold: hold),
         defaults: defaults
     )
     // Or an adult already in a household is taken straight to the tabs.
     if ["crowd", "nolist", "longname"].contains(scenario) { app.joinedThisSession = true }
     return app
+}
+
+/// Leaving and signing out, and making a new code, all fail as offline.
+private func isStuck(_ scenario: String?) -> Bool {
+    ["nonestuck", "setupstuck", "familystuck"].contains(scenario)
 }
 
 /// The answers `-setupDraft` leaves behind, as if given earlier.
@@ -99,6 +110,7 @@ actor OfflineHouseholds: HouseholdServicing {
     /// Whether the call that `nolist`, `reconnects`, `unread`, `setupfails`, `setupunread` and
     /// `familyfails` fail once has been tried.
     private var hasFailed = false
+    private var hasBeenRead = false
     private let hold: OfflineHold?
     private var sends: UInt64 = 0
     private let sendsToken: Int32
@@ -114,7 +126,7 @@ actor OfflineHouseholds: HouseholdServicing {
         let count: Int?
         var me: UUID?
         switch scenario {
-        case "setup", "setupfails", "setupunread", "setupexists":
+        case "setup", "setupfails", "setupunread", "setupexists", "setupstuck", "setupelsewhere":
             count = 0
         case "crowd", "nolist", "longname", "family":
             count = people.count
@@ -181,6 +193,8 @@ actor OfflineHouseholds: HouseholdServicing {
         // Only once there is one, so it is the read after joining that fails.
         if household != nil { try failFirst(for: "unread") }
         if sends > 0 { try failFirst(for: "setupunread") }
+        if scenario == "setupelsewhere", hasBeenRead { household = summary(memberCount: people.count) }
+        hasBeenRead = true
         return household
     }
 
@@ -238,7 +252,7 @@ actor OfflineHouseholds: HouseholdServicing {
     }
 
     private func failIfStuck() throws {
-        if scenario == "familystuck" { throw ServiceError.offline }
+        if isStuck(scenario) { throw ServiceError.offline }
     }
 
     func linkMe(to memberID: UUID) async throws {

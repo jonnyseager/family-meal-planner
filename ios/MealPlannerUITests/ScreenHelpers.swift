@@ -170,23 +170,25 @@ extension XCTestCase {
     }
 
     /// Scrolls until the whole element is on screen, and clear of the keyboard if one is up, which
-    /// stays up. By frames, for what is never hittable.
+    /// stays up. By frames, for what is never hittable. `top` is how far down it has to be. The status bar
+    /// is up to 62 points tall, and a tap on that only scrolls the page.
     @MainActor
-    func bringOnScreen(_ element: XCUIElement, in app: XCUIApplication) {
+    func bringOnScreen(_ element: XCUIElement, below top: CGFloat = 0, in app: XCUIApplication) {
         let screen = app.frame
         let keyboard = app.keyboards.firstMatch
         let hadKeyboard = keyboard.exists
         if hadKeyboard { waitForKeyboard(in: app) }
         let bottom = (hadKeyboard ? keyboardTop(in: app) : nil) ?? screen.maxY
         var frame = element.frame
-        for _ in 0..<8 where !screen.contains(frame) || frame.maxY > bottom {
+        for _ in 0..<8 where !screen.contains(frame) || frame.minY < top || frame.maxY > bottom {
             // No further than it is off by: a drag of the usual length can take a tall element
             // from one edge right past the other, where little is left above a keyboard.
             drag(app, up: frame.maxY > bottom,
-                 distance: max(frame.maxY > bottom ? frame.maxY - bottom : -frame.minY, 40) + 20)
+                 distance: max(frame.maxY > bottom ? frame.maxY - bottom : top - frame.minY, 40) + 20)
             frame = waitUntilStill(element)
         }
         XCTAssertTrue(screen.contains(frame), "\(element) is not on screen")
+        XCTAssertGreaterThanOrEqual(frame.minY, top, "\(element) is too near the top")
         XCTAssertLessThanOrEqual(frame.maxY, bottom, "\(element) is behind the keyboard")
         if hadKeyboard {
             let keys = keyboard.exists ? (try? keyboard.snapshot().frame) : nil
@@ -446,6 +448,29 @@ extension XCTestCase {
             record.add(touch)
         }
         try record.send()
+    }
+
+    /// `file` too, or a failure would be put on that line of this file.
+    @MainActor
+    func assertAlert(
+        _ title: String, saying message: String, buttons: [String], in app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let alert = app.alerts[title]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "\"\(title)\" was not said", file: file, line: line)
+        XCTAssertTrue(alert.staticTexts[message].exists, "It says something else", file: file, line: line)
+        XCTAssertEqual(
+            Set(alert.buttons.allElementsBoundByIndex.map(\.label)), Set(buttons), file: file, line: line
+        )
+    }
+
+    /// Answers the alert that is up, and waits for it to go.
+    @MainActor
+    func answer(_ button: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        app.alerts.buttons[button].tap()
+        XCTAssertTrue(
+            app.alerts.firstMatch.waitForNonExistence(timeout: 5), "The alert stayed", file: file, line: line
+        )
     }
 
     /// Lets the call the app is holding finish. Only once its spinner has been seen.

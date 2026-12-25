@@ -14,7 +14,7 @@ final class AppModel {
     /// An invite link was opened by someone who is in a household already.
     var showsAlreadyInHousehold = false
     /// Why the household could not be read last time. Nil once it has been.
-    private(set) var loadError: String?
+    var loadError: String? { loadFailure?.message }
     var isRefreshing: Bool { refreshesRunning > 0 }
     /// Nil when they are in none, and until it has been read.
     var householdID: UUID? { household?.id }
@@ -46,10 +46,14 @@ final class AppModel {
     /// Only the newest refresh may change anything.
     private var latestRefresh = 0
     private var newestRead: Task<Bool, Never>?
+    private var loadFailure: ServiceError?
     /// The adult has asked to sign out, and the session has not ended yet.
     private var isSigningOutByChoice = false
     /// The leave this session is waiting for.
     private var leaving: Task<Void, any Error>?
+    /// The household they have chosen to leave, answers and all, for as long as they may be out of it without
+    /// this phone having heard. The reply can come long after they are out, or never.
+    private var goingFrom: UUID?
 
     init(auth: AuthServicing, households: HouseholdServicing, defaults: UserDefaults = .standard) {
         self.auth = auth
@@ -116,10 +120,17 @@ final class AppModel {
         do {
             let answer = try await households.current()
             guard refresh == latestRefresh else { return false }
-            household = answer
-            isLoaded = true
-            loadError = nil
-            updatePhase()
+            if let goingFrom, answer?.id != goingFrom {
+                goneFrom(for: answer)
+            } else {
+                // With no leave out, the last one never got there. What they have answered since is theirs to
+                // keep, however the household goes in the end.
+                if leaving == nil { goingFrom = nil }
+                household = answer
+                isLoaded = true
+                loadFailure = nil
+                updatePhase()
+            }
             return true
         } catch is CancellationError {
             // Nothing went wrong.
@@ -129,7 +140,7 @@ final class AppModel {
             if failure == .notSignedIn {
                 signOut()
             } else {
-                loadError = failure.message
+                loadFailure = failure
             }
         }
         return false
@@ -143,16 +154,47 @@ final class AppModel {
     }
 
     /// Takes this adult out of the household. They chose to go, so what they had answered goes too
-    /// and nothing is said about it. If it fails, nothing has changed.
+    /// and nothing is said about it.
+    ///
+    /// A failure changes nothing here, but it does not mean that they are still in it: the server may have
+    /// done it before the reply was lost. So go by whether they are out, once the household has been read
+    /// again. The answers are cleared by the first read that shows it.
     ///
     /// One at a time: a second call while one is waiting sends nothing. It joins the first, so it
     /// returns or throws as that one does.
     func leaveHousehold() async throws {
         if let leaving { return try await leaving.value }
         let (left, signOutsBefore) = (household?.id, signOutCount)
+        goingFrom = left
         let task = Task { try await leave(left, signOutsBefore: signOutsBefore) }
         leaving = task
         try await task.value
+    }
+
+    /// Back to the start, for someone who may have begun setting a household up by mistake. It is read again
+    /// first. Another adult may have set it up since, and then leaving could delete their family: so nothing is
+    /// sent, and the app goes on to it. Nor is anything sent if it can't be read, or that takes longer than
+    /// `patience`. It fails as `leaveHousehold` does, but by then the household has been read again if it can
+    /// be, so whether they are still in setup is as good an answer as there is.
+    func leaveSetup(patience: Duration) async throws {
+        guard phase == .setup, let left = household?.id else { return }
+        let (signOutsBefore, goingBefore) = (signOutCount, goingFrom)
+        // They have said that the answers can go. So they do if this read shows that they are out already.
+        goingFrom = left
+        let isRead = await Task { await refresh() }.value(within: patience)
+        guard signOutCount == signOutsBefore, household?.id == left else { return }
+        // They are still in it, and nothing has been sent yet. Nor may it be.
+        if goingFrom != nil { goingFrom = goingBefore }
+        guard phase == .setup else { return }
+        guard isRead == true else {
+            throw isRead == nil ? ServiceError.offline : loadFailure ?? .unexpected("not read")
+        }
+        do {
+            try await leaveHousehold()
+        } catch {
+            if signOutCount == signOutsBefore { _ = await Task { await refresh() }.value(within: patience) }
+            throw error
+        }
     }
 
     private func leave(_ left: UUID?, signOutsBefore: Int) async throws {
@@ -165,20 +207,25 @@ final class AppModel {
             await refresh()
             return
         }
-        // A read can show that they are out before this reply comes. If they are in another
-        // household by now, it stays, and so do the answers begun in it.
-        guard household == nil || household?.id == left else { return }
-        clearSetup()
-        showsAlreadyInHousehold = false
-        // Here too a read was first, and one begun since may be about the household they join next.
-        guard household != nil else { return }
+        // A read can show that they are out before this reply comes, and then it has done all this. If they
+        // are in another household by now, it stays, and so do the answers begun in it.
+        guard let household, household.id == left else { return }
         // The answer to a read begun before now would bring the household back.
         latestRefresh += 1
-        household = nil
+        goneFrom(for: nil)
+    }
+
+    /// They are out of the household they chose to leave: in none, or in another by now.
+    private func goneFrom(for next: HouseholdSummary?) {
+        goingFrom = nil
+        // Before the phase changes, or answers that they chose to clear would be said to have been dropped.
+        clearSetup()
+        if next == nil { showsAlreadyInHousehold = false }
+        household = next
         isLoaded = true
-        loadError = nil
+        loadFailure = nil
+        // Having joined was about the one they are out of. This brings the phase up to date too.
         joinedThisSession = false
-        updatePhase()
     }
 
     /// Signs out because the adult asked to, so there is nothing to tell them afterwards. It throws only
@@ -205,9 +252,10 @@ final class AppModel {
             latestRefresh += 1
             signOutCount += 1
             leaving = nil
+            goingFrom = nil
             household = nil
             isLoaded = false
-            loadError = nil
+            loadFailure = nil
             pendingInviteCode = nil
             showsAlreadyInHousehold = false
         }

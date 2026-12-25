@@ -21,12 +21,16 @@ final class SetupFlowViewTests {
         UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 
+    private func screen(for model: SetupModel) -> SetupFlowView {
+        SetupFlowView(model: model, leaving: LeavingModel(app: app))
+    }
+
     /// An iPad turned or resized while someone types. The sheet becomes a card beside the table, then
     /// under it, and a sheet again.
     @Test func aNameBeingTypedSurvivesTheWindowChangingShape() async throws {
         let model = try await model(for: nil)
         let me = try #require(model.openPersonID)
-        let window = try host(SetupFlowView(model: model), size: CGSize(width: 400, height: 800))
+        let window = try host(screen(for: model), size: CGSize(width: 400, height: 800))
         defer { window.isHidden = true }
         try await layOut(window)
 
@@ -50,7 +54,7 @@ final class SetupFlowViewTests {
     /// Whether everyone has a place or is in a list does not change under someone who is typing.
     @Test func typingANameTooLongForAPlaceKeepsThePlacesUntilDone() async throws {
         let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam"), DraftPerson(name: "Alex")]))
-        let window = try host(SetupFlowView(model: model), size: CGSize(width: 700, height: 1000))
+        let window = try host(screen(for: model), size: CGSize(width: 700, height: 1000))
         defer { window.isHidden = true }
         try await layOut(window)
         #expect(hasPlates(window))
@@ -70,7 +74,7 @@ final class SetupFlowViewTests {
     /// Nor does anyone's plate move, as the name grows too long for its line.
     @Test func typingANameMovesNobodysPlate() async throws {
         let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam"), DraftPerson(name: "Alex")]))
-        let window = try host(SetupFlowView(model: model), size: CGSize(width: 700, height: 1000))
+        let window = try host(screen(for: model), size: CGSize(width: 700, height: 1000))
         defer { window.isHidden = true }
         model.openPerson(model.draft.people[0].id)
         try await layOut(window)
@@ -89,7 +93,7 @@ final class SetupFlowViewTests {
     /// Nothing of one person's details is kept for the next.
     @Test func anotherPersonsDetailsStartAfresh() async throws {
         let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam"), DraftPerson(name: "Alex")]))
-        let window = try host(SetupFlowView(model: model), size: CGSize(width: 400, height: 800))
+        let window = try host(screen(for: model), size: CGSize(width: 400, height: 800))
         defer { window.isHidden = true }
         model.openPerson(model.draft.people[0].id)
         try await layOut(window)
@@ -104,12 +108,54 @@ final class SetupFlowViewTests {
         #expect(!other.isFirstResponder)
     }
 
+    /// "Remove", chosen in the moment after they are closed and before their details have gone.
+    @Test func removeDoesNothingOnceTheyAreClosed() async throws {
+        let wasOn = try setAccessibility(on: true)
+        defer { _ = try? setAccessibility(on: wasOn) }
+        let model = try await model(for: SetupDraft(people: [
+            DraftPerson(name: "Sam"), DraftPerson(), DraftPerson(name: "Alex"),
+        ]))
+        let ids = model.draft.people.map(\.id)
+
+        // With nothing to lose they would go at once.
+        model.openPerson(ids[1])
+        var window = try host(PersonDetails(model: model, id: ids[1]))
+        try await layOut(window)
+        let remove = try #require(window.element(labelled: "Remove this person"))
+        model.openPerson(ids[2])
+        remove.accessibilityActivate()
+        #expect(model.draft.people.map(\.id) == ids)
+        window.isHidden = true
+
+        // Or it would ask.
+        window = try host(PersonDetails(model: model, id: ids[2]))
+        defer { window.isHidden = true }
+        try await layOut(window)
+        let removeAlex = try #require(window.element(labelled: "Remove Alex"))
+        model.closePerson()
+        removeAlex.accessibilityActivate()
+        try await Task.sleep(for: .seconds(1))
+        #expect(window.rootViewController?.presentedViewController == nil, "It asked")
+
+        // Or it has asked already.
+        model.openPerson(ids[2])
+        try await layOut(window)
+        try #require(window.element(labelled: "Remove Alex")).accessibilityActivate()
+        try await Task.sleep(for: .seconds(1))
+        let alert = try #require(window.rootViewController?.presentedViewController as? UIAlertController)
+        #expect(alert.title == "Remove Alex?")
+        model.closePerson()
+        try #require(alert.view.element(labelled: "Remove")).accessibilityActivate()
+        try await Task.sleep(for: .seconds(1))
+        #expect(model.draft.people.map(\.id) == ids)
+    }
+
     /// The words that everyone had before the details were opened are a new width in a new text size.
     @Test func aNewTextSizeIsMeasuredAgainWhileDetailsAreOpen() async throws {
         let model = try await model(for: SetupDraft(people: [
             DraftPerson(name: "Christopherson"), DraftPerson(name: "Alex"),
         ]))
-        let window = try host(SetupFlowView(model: model), size: CGSize(width: 684, height: 1000))
+        let window = try host(screen(for: model), size: CGSize(width: 684, height: 1000))
         defer { window.isHidden = true }
         window.traitOverrides.preferredContentSizeCategory = .large
         model.openPerson(model.draft.people[1].id)
@@ -136,7 +182,7 @@ final class SetupFlowViewTests {
         let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam")]))
         model.next()
         try #require(model.step == .together && model.draft.together.dinner)
-        let window = try host(SetupFlowView(model: model), size: CGSize(width: 1194, height: 834))
+        let window = try host(screen(for: model), size: CGSize(width: 1194, height: 834))
         defer { window.isHidden = true }
         window.traitOverrides.preferredContentSizeCategory = typeSize
 
@@ -159,7 +205,7 @@ final class SetupFlowViewTests {
     func mealsAreChipsInAShortWindow(typeSize: UIContentSizeCategory, height: Double, isList: Bool) async throws {
         let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam")]))
         model.next()
-        let window = try host(SetupFlowView(model: model), size: CGSize(width: 500, height: height))
+        let window = try host(screen(for: model), size: CGSize(width: 500, height: height))
         defer { window.isHidden = true }
         window.traitOverrides.preferredContentSizeCategory = typeSize
         try await layOut(window)
@@ -193,7 +239,7 @@ final class SetupFlowViewTests {
     /// The second touch of a double tap is lost, whatever the first one changed, and the next is not.
     @Test func touchesAreIgnoredForAMomentAfterEveryChange() async throws {
         let model = try await model(for: SetupDraft(people: [DraftPerson(name: "Sam"), DraftPerson(name: "Leo")]))
-        let window = try host(SetupFlowView(model: model), size: CGSize(width: 400, height: 800))
+        let window = try host(screen(for: model), size: CGSize(width: 400, height: 800))
         defer { window.isHidden = true }
         try await layOut(window)
         #expect(takesTouches(window))

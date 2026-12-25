@@ -66,11 +66,18 @@ final class InviteModel {
             // The sheet went away. It reads again when it comes back.
         } catch {
             guard read == latestRead else { return }
-            state = .unreadable(ServiceError.from(error).message)
+            let failure = ServiceError.from(error)
+            await readHousehold(after: failure)
+            // There may be a newer one by now.
+            guard read == latestRead else { return }
+            state = .unreadable(failure.message)
         }
     }
 
     /// Makes a code, and stops the one there was. One at a time, and it goes on if the sheet is closed.
+    ///
+    /// The sheet can have been open for hours when it says that there is none, so it is asked once more. If
+    /// another adult has made one, that is shown, and none is made.
     func make() async {
         if let making { return await making.value }
         let old: String?
@@ -91,17 +98,37 @@ final class InviteModel {
         failure = nil
         latestRead += 1
         isReading = false
+        if old == nil {
+            guard await look(), state == .noCode else { return }
+        }
         do {
             state = .code(try await app.households.makeInvite())
         } catch {
-            failure = (old, ServiceError.from(error).message)
+            let why = ServiceError.from(error)
+            failure = (old, why.message)
             // The server may have made it, and stopped the old one, before the reply was lost.
-            do {
-                show(try await app.households.currentInvite())
-            } catch {
-                state = .unreadable(ServiceError.from(error).message)
-            }
+            if await look() { await readHousehold(after: why) }
         }
+    }
+
+    /// Shows what the server has now, or why that is not known.
+    /// - Returns: Whether it is known.
+    private func look() async -> Bool {
+        do {
+            show(try await app.households.currentInvite())
+            return true
+        } catch {
+            let failure = ServiceError.from(error)
+            await readHousehold(after: failure)
+            state = .unreadable(failure.message)
+            return false
+        }
+    }
+
+    /// They may be out of the household on another device, or signed out. Then no try can work, and reading it
+    /// takes the app to the right screen. With no connection it would fail too.
+    private func readHousehold(after failure: ServiceError) async {
+        if failure != .offline { await app.refresh() }
     }
 
     private func show(_ invite: Invite?) {

@@ -26,20 +26,37 @@ enum LeaveWarning: Equatable {
     var button: String { self == .onlyAdult ? "Leave and delete" : "Leave" }
 }
 
-/// Signing out and leaving the household, as chosen in the Family tab's menu: what is asked first, and
-/// what is said if it fails. `RootView` has it and shows its alerts, as by the time a slow one fails they
-/// may be on another tab.
+/// Signing out and leaving the household, as chosen in the Family tab's menu, in setup or at "Set up your
+/// household": what is asked first, and what is said if it fails. `RootView` has it and shows its alerts, as
+/// by the time a slow one fails they may be on another tab or another screen, and as only one alert can go up
+/// at a time.
 @Observable @MainActor
 final class LeavingModel {
     enum Alert: Equatable {
         case signOut
         case leave(LeaveWarning)
+        /// Out of a household that is still to be set up, and the answers cleared.
+        case goBack
+        /// Signing out would clear answers that are still on the phone.
+        case signOutAndClear
         /// With the reason.
-        case signOutFailed(String), leaveFailed(String)
+        case signOutFailed(String), leaveFailed(String), goBackFailed(String)
     }
 
     /// What is being waited for.
-    enum Step { case counting, leaving, signingOut }
+    enum Step {
+        case counting, leaving, goingBack, signingOut
+
+        /// What VoiceOver says for whatever shows a spinner meanwhile.
+        var label: String {
+            switch self {
+            case .counting: "Loading"
+            case .leaving: "Leaving"
+            case .goingBack: "Going back"
+            case .signingOut: "Signing out"
+            }
+        }
+    }
 
     /// Whose, and about which household. Nothing is said to the next person to sign in, or about a
     /// household that they are out of.
@@ -58,6 +75,8 @@ final class LeavingModel {
     private let patience: Duration
     private var asked: (alert: Alert, asker: Asker)?
     private var work: Work?
+    /// The setup that the way back was asked for from. Its screen has it: it holds a family's allergies.
+    @ObservationIgnored private weak var setup: SetupModel?
 
     /// `patience` is how long the number of adults is waited for.
     init(app: AppModel, patience: Duration = .seconds(5)) {
@@ -73,6 +92,9 @@ final class LeavingModel {
         return switch asked.alert {
         case .signOut, .signOutFailed: asked.alert
         case .leave, .leaveFailed: asked.asker == asker ? asked.alert : nil
+        // By now another adult may have set it up, and then nobody is going back.
+        case .goBack, .goBackFailed: asked.asker == asker && app.phase == .setup ? asked.alert : nil
+        case .signOutAndClear: app.phase == .needsHousehold ? asked.alert : nil
         }
     }
 
@@ -93,15 +115,31 @@ final class LeavingModel {
         let work = begin(.counting)
         let app = app
         let count = Task { try? await app.households.adultCount() }
-        let adults = await answer(to: count, within: patience) ?? nil
+        let adults = await count.value(within: patience) ?? nil
         count.cancel()
         guard end(work) else { return }
         asked = (.leave(LeaveWarning(adults: adults)), work.asker)
     }
 
+    /// "Sign out", under either question.
     func signOut() async {
-        guard alert == .signOut, step == nil else { return }
+        guard alert == .signOut || alert == .signOutAndClear, step == nil else { return }
         dismiss()
+        await endSession()
+    }
+
+    /// From "Set up your household". There is nothing to lose there, so it isn't asked first. But answers are
+    /// kept when a household goes by itself, and then it is.
+    func signOutFromTheStart() async {
+        guard step == nil else { return }
+        if SetupDraft.isSaved(in: app.defaults) {
+            asked = (.signOutAndClear, asker)
+        } else {
+            await endSession()
+        }
+    }
+
+    private func endSession() async {
         let work = begin(.signingOut)
         do {
             try await app.signOutByChoice()
@@ -123,10 +161,27 @@ final class LeavingModel {
         } catch {
             why = ServiceError.from(error)
             let app = app
-            _ = await answer(to: Task { await app.refresh() }, within: patience)
+            _ = await Task { await app.refresh() }.value(within: patience)
         }
         // If it turns out later that they are out, `alert` stops saying this.
         if end(work) { asked = (.leaveFailed(why.message), work.asker) }
+    }
+
+    /// "Back", where there is no step before.
+    func askToGoBack(from setup: SetupModel) {
+        guard step == nil, setup.canLeave else { return }
+        self.setup = setup
+        asked = (.goBack, asker)
+    }
+
+    /// "Clear and go back". Nothing is said once they are out of setup, whichever way that came about.
+    func goBack() async {
+        guard alert == .goBack, step == nil else { return }
+        dismiss()
+        guard let setup else { return }
+        let work = begin(.goingBack)
+        await setup.leaveSetup()
+        if end(work), let why = setup.leaveError { asked = (.goBackFailed(why), work.asker) }
     }
 
     /// Answered with "Cancel" or "OK".
@@ -135,9 +190,12 @@ final class LeavingModel {
     }
 
     /// The app has been put away. The others may have left by the time it is back, so whether they stay
-    /// is asked again.
+    /// is asked again. So is whether to clear what they have answered, long after they tapped "Back".
     func putAway() {
-        if case .leave? = asked?.alert { asked = nil }
+        switch asked?.alert {
+        case .leave, .goBack: asked = nil
+        default: break
+        }
         if work?.step == .counting { work = nil }
     }
 
@@ -153,22 +211,6 @@ final class LeavingModel {
         let isStillTheirs = step != nil
         self.work = nil
         return isStillTheirs
-    }
-
-    /// Nil if it takes longer than `limit`. A task group would go on waiting for a call that does not hear
-    /// that it has been cancelled.
-    private func answer<Answer: Sendable>(
-        to call: Task<Answer, Never>, within limit: Duration
-    ) async -> Answer? {
-        let (answers, first) = AsyncStream.makeStream(of: Answer?.self)
-        Task { first.yield(await call.value) }
-        let timer = Task {
-            try await Task.sleep(for: limit)
-            first.yield(nil)
-        }
-        defer { timer.cancel() }
-        for await answer in answers { return answer }
-        return nil
     }
 }
 
@@ -201,28 +243,20 @@ struct FamilyMenu: View {
         .buttonStyle(PressStyle())
         .disabled(leaving.step != nil)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .accessibilityLabel(label)
+        .accessibilityLabel(leaving.step?.label ?? "Menu")
         .accessibilitySortPriority(ReadingOrder.menu)
-    }
-
-    /// While something is being waited for, what that is.
-    private var label: String {
-        switch leaving.step {
-        case nil: "Menu"
-        case .counting: "Loading"
-        case .leaving: "Leaving"
-        case .signingOut: "Signing out"
-        }
     }
 }
 
 extension LeavingModel.Alert {
     var title: String {
         switch self {
-        case .signOut: "Sign out of Meal Planner on this device?"
+        case .signOut, .signOutAndClear: "Sign out of Meal Planner on this device?"
         case .leave: "Leave this household?"
         case .signOutFailed: "We couldn't sign you out"
         case .leaveFailed: "You're still in this household"
+        case .goBack: "Go back to the start?"
+        case .goBackFailed: "We couldn't go back"
         }
     }
 
@@ -230,7 +264,8 @@ extension LeavingModel.Alert {
         switch self {
         case .signOut: "Your family stays saved. Sign in again to see it."
         case .leave(let warning): warning.message
-        case .signOutFailed(let why), .leaveFailed(let why): why
+        case .goBack, .signOutAndClear: "The answers you've given so far will be cleared."
+        case .signOutFailed(let why), .leaveFailed(let why), .goBackFailed(let why): why
         }
     }
 }
@@ -248,7 +283,14 @@ struct LeavingButtons: View {
         case .leave(let warning):
             Button(warning.button, role: .destructive) { Task { await leaving.leave() } }
             Button("Cancel", role: .cancel) { leaving.dismiss() }
-        case .signOutFailed, .leaveFailed:
+        case .goBack:
+            Button("Clear and go back", role: .destructive) { Task { await leaving.goBack() } }
+            Button("Keep going", role: .cancel) { leaving.dismiss() }
+        case .signOutAndClear:
+            // Red, unlike the menu's: here something is lost.
+            Button("Sign out", role: .destructive) { Task { await leaving.signOut() } }
+            Button("Cancel", role: .cancel) { leaving.dismiss() }
+        case .signOutFailed, .leaveFailed, .goBackFailed:
             Button("OK", role: .cancel) { leaving.dismiss() }
         }
     }
