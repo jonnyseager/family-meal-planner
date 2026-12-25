@@ -28,30 +28,46 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Space.s) {
-                if let systemImage { Image(systemName: systemImage) }
-                Text(title)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.bodyText.weight(.semibold))
-            .padding(.horizontal, Space.l)
-            .padding(.vertical, Space.m)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .showingProgress(progressLabel != nil)
-            .foregroundStyle(isEnabled ? (isOutlined ? Palette.brand : Palette.onBrand) : Palette.mute)
-            .background(fill, in: .rect(cornerRadius: Radius.card))
-            .overlay {
-                if isOutlined {
-                    RoundedRectangle(cornerRadius: Radius.card)
-                        .strokeBorder(isEnabled ? Palette.brand : Palette.track, lineWidth: 1.5)
-                }
-            }
-            .contentShape(.rect(cornerRadius: Radius.card))
+            PrimaryButtonLabel(
+                title: title, systemImage: systemImage, isOutlined: isOutlined, isEnabled: isEnabled,
+                isBusy: progressLabel != nil
+            )
         }
         .buttonStyle(PressStyle())
         .disabled(!isEnabled)
         .accessibilityLabel(progressLabel ?? title)
+    }
+}
+
+/// How the main action looks, for a control that is not a `Button`.
+struct PrimaryButtonLabel: View {
+    let title: String
+    var systemImage: String?
+    var isOutlined = false
+    var isEnabled = true
+    var isBusy = false
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            if let systemImage { Image(systemName: systemImage) }
+            Text(title)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.bodyText.weight(.semibold))
+        .padding(.horizontal, Space.l)
+        .padding(.vertical, Space.m)
+        .frame(maxWidth: .infinity, minHeight: 50)
+        .showingProgress(isBusy)
+        .foregroundStyle(isEnabled ? (isOutlined ? Palette.brand : Palette.onBrand) : Palette.mute)
+        .background(fill, in: .rect(cornerRadius: Radius.card))
+        .overlay {
+            if isOutlined {
+                RoundedRectangle(cornerRadius: Radius.card)
+                    .strokeBorder(isEnabled ? Palette.brand : Palette.track, lineWidth: 1.5)
+            }
+        }
+        .contentShape(.rect(cornerRadius: Radius.card))
     }
 
     private var fill: Color {

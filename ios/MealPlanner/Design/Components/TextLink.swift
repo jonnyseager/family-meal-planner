@@ -6,16 +6,18 @@ struct TextLink: View {
     private let isEnabled: Bool
     private let isDestructive: Bool
     private let progressLabel: String?
+    private let minHeight: CGFloat
     private let action: () -> Void
 
     init(
         _ title: String, isEnabled: Bool = true, isDestructive: Bool = false, progressLabel: String? = nil,
-        action: @escaping () -> Void
+        minHeight: CGFloat = 44, action: @escaping () -> Void
     ) {
         self.title = title
         self.isEnabled = isEnabled
         self.isDestructive = isDestructive
         self.progressLabel = progressLabel
+        self.minHeight = minHeight
         self.action = action
     }
 
@@ -26,7 +28,7 @@ struct TextLink: View {
                 .underline()
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: minHeight)
                 .contentShape(.rect)
                 .showingProgress(progressLabel != nil)
         }

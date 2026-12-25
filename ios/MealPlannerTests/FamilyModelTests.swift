@@ -10,6 +10,7 @@ final class FamilyModelTests {
     private let households = FakeHouseholds()
     private let suite = "FamilyModelTests-\(UUID())"
     private let app: AppModel
+    private let ourID = UUID()
     private let sam = member("Sam")
     private let leo = member("Leo", age: .y, position: 1, allergies: [.nuts])
     /// Leo, saved with an allergy that this version doesn't know.
@@ -34,10 +35,19 @@ final class FamilyModelTests {
         Issue.record("Timed out")
     }
 
+    /// The household that the family is in, with this person as the signed-in adult.
+    private func ours(me: MemberSummary?) -> HouseholdSummary {
+        HouseholdSummary(id: ourID, name: "Our family", memberCount: 2, myMemberID: me?.id)
+    }
+
+    private func timesRead() async -> Int {
+        await households.calls.count { $0 == .members }
+    }
+
     /// The model for an adult on the tabs, who is `me` in a family of these people.
     private func model(_ people: [MemberSummary], me: MemberSummary?) async -> FamilyModel {
         await households.set(members: people)
-        await households.set(household: summary(memberCount: 2, myMemberID: me?.id))
+        await households.set(household: ours(me: me))
         let app = app
         Task { await app.start() }
         auth.send(true)
@@ -90,31 +100,51 @@ final class FamilyModelTests {
         await households.hold()
         let again = Task { await model.load() }
         await eventually { model.isReading }
-        await eventually { await households.calls.count { $0 == .members } == 2 }
+        await eventually { await timesRead() == 2 }
         #expect(model.state == .loaded([sam, leo]))
-        await households.release()
+        await households.stopHolding()
         await again.value
         #expect(!model.isReading)
     }
 
-    @Test func aSecondReadJoinsTheFirst() async {
+    /// The answer that is on its way can be from before the app was put away, without an allergy that
+    /// was added since. However many ask, one more read is enough, and they all wait for it.
+    @Test func askingWhileAReadIsOutHasAFreshOneFollow() async {
+        let leoWithTwo = member("Leo", age: .y, position: 1, allergies: [.nuts, .soy])
         let model = await model([sam, leo], me: sam)
         await households.hold()
-        let first = Task { await model.load() }
-        await eventually { await households.calls.last == .members }
-        var secondIsBack = false
-        let second = Task {
-            await model.load()
-            secondIsBack = true
+        var back = 0
+        var asked: [Task<Void, Never>] = []
+        func ask() {
+            asked.append(Task {
+                await model.load()
+                back += 1
+            })
         }
-        // Long enough for it to have asked, had it been going to.
+        ask()
+        await eventually { await timesRead() == 1 }
+        ask()
+        ask()
+        // Long enough for them to have read, had they been going to.
         try? await Task.sleep(for: .milliseconds(30))
-        #expect(!secondIsBack)
+        #expect(await timesRead() == 1)
+
+        // The first answers: the people, and then the household.
+        let held = await households.heldCurrent
         await households.release()
-        await first.value
-        await second.value
+        await eventually { await households.heldCurrent == held + 1 }
+        await households.resolveCurrent(held, with: .success(ours(me: sam)))
+        await eventually { await timesRead() == 2 }
         #expect(model.state == .loaded([sam, leo]))
-        #expect(await households.calls.count { $0 == .members } == 1)
+        #expect(model.isReading)
+        #expect(back == 0)
+
+        await households.set(members: [sam, leoWithTwo])
+        await households.stopHolding()
+        for task in asked { await task.value }
+        #expect(model.state == .loaded([sam, leoWithTwo]))
+        #expect(await timesRead() == 2)
+        #expect(!model.isReading)
     }
 
     /// The page can go, or a pull down end, before the answer comes. It is still the answer.
@@ -124,9 +154,62 @@ final class FamilyModelTests {
         let asked = Task { await model.load() }
         await eventually { await households.calls.last == .members }
         asked.cancel()
-        await households.release()
+        await households.stopHolding()
         await asked.value
         #expect(model.state == .loaded([sam, leo]))
+    }
+
+    // MARK: The household along with them
+
+    @Test func aHouseholdThatCouldNotBeReadAgainIsNotChecked() async {
+        let model = await model([sam, leo], me: sam)
+        await model.load()
+        await households.fail(current: ServiceError.offline)
+        await model.load()
+        #expect(model.state == .loaded([sam, leo]))
+        #expect(model.note == .notChecked)
+
+        await households.fail(current: nil)
+        await model.load()
+        #expect(model.note == nil)
+    }
+
+    /// Moved on another device. Whoever was read may be in either, so they are read once more.
+    @Test func anotherHouseholdsPeopleAreReadAgain() async {
+        let ivy = member("Ivy")
+        let model = await model([sam, leo], me: sam)
+        await model.load()
+        let theirs = summary(memberCount: 1, myMemberID: ivy.id)
+        await households.set(household: theirs)
+        await households.set(members: [ivy])
+        await households.hold()
+        let load = Task { await model.load() }
+        await eventually { await timesRead() == 2 }
+        let held = await households.heldCurrent
+        await households.release()
+        await eventually { await households.heldCurrent == held + 1 }
+        await households.resolveCurrent(held, with: .success(theirs))
+        await eventually { await timesRead() == 3 }
+        // Neither the old people nor these, until it is sure.
+        #expect(model.state == .loading)
+        #expect(model.note == nil)
+        await households.stopHolding()
+        await load.value
+        #expect(model.state == .loaded([ivy]))
+        #expect(model.isMe(ivy))
+        #expect(await timesRead() == 3)
+    }
+
+    /// Whatever it was that read the household.
+    @Test func nobodyIsShownUnderAnotherHousehold() async {
+        let model = await model([sam, leo], me: sam)
+        await model.load()
+        await households.set(household: summary(memberCount: 1))
+        await app.refresh()
+        #expect(model.state == .loading)
+        await households.fail(action: ServiceError.offline)
+        await model.load()
+        #expect(model.state == .failed(ServiceError.offline.message))
     }
 
     // MARK: When this is not the screen to be on
@@ -175,9 +258,20 @@ final class FamilyModelTests {
         await model.load()
         #expect(model.note == .whichIsYou)
 
-        await households.set(household: summary(memberCount: 2, myMemberID: sam.id))
+        await households.set(household: ours(me: sam))
         await app.refresh()
         #expect(model.note == nil)
+    }
+
+    /// Said on another device. Reading the family again is enough to know it here.
+    @Test func whoIsYouIsReadWithTheFamily() async {
+        let model = await model([sam, leo], me: nil)
+        await model.load()
+        #expect(model.note == .whichIsYou)
+        await households.set(household: ours(me: sam))
+        await model.load()
+        #expect(model.note == nil)
+        #expect(model.isMe(sam))
     }
 
     @Test func whoIsYouIsNotAskedWithNoAdultToChoose() async {

@@ -6,10 +6,12 @@ enum AppTab: CaseIterable { case week, shop, family, recipes }
 /// The app once a family is set up: a bar at the bottom of an iPhone, a sidebar on an iPad with room.
 struct MainTabView: View {
     let app: AppModel
+    let leaving: LeavingModel
     @State private var tab: AppTab
 
-    init(app: AppModel) {
+    init(app: AppModel, leaving: LeavingModel) {
         self.app = app
+        self.leaving = leaving
         _tab = State(initialValue: Self.tab(toSay: app.setupNotice) ?? .week)
     }
 
@@ -59,7 +61,7 @@ struct MainTabView: View {
                 line: "Your shopping list arrives with weekly plans."
             )
         case .family:
-            FamilyView(app: app)
+            FamilyView(app: app, leaving: leaving)
         case .recipes:
             ComingLaterView(
                 title: tab.title, dish: .porridge, heading: "No recipes yet",

@@ -87,7 +87,7 @@ struct WhichIsYouView: View {
 
             Group {
                 if case .loaded(let adults) = model.list {
-                    places(adults, size: size, isColumn: isColumn)
+                    AdultPlaces(adults: adults, model: model, size: size, isColumn: isColumn)
                 } else {
                     spinner(size: size)
                 }
@@ -112,43 +112,6 @@ struct WhichIsYouView: View {
         } else {
             stack
         }
-    }
-
-    /// Two across with an odd one centred, or one column.
-    private func places(_ adults: [MemberSummary], size: PlaceSetting.Size, isColumn: Bool) -> some View {
-        let across = isColumn ? 1 : 2
-        let rows = stride(from: 0, to: adults.count, by: across).map {
-            Array(adults[$0..<min($0 + across, adults.count)])
-        }
-        return VStack(spacing: isColumn ? 20 : Space.xxl) {
-            ForEach(rows, id: \.first?.id) { row in
-                HStack(alignment: .top, spacing: 20) {
-                    ForEach(row) { place($0, size: size, isBeside: isColumn) }
-                }
-            }
-        }
-    }
-
-    private func place(_ member: MemberSummary, size: PlaceSetting.Size, isBeside: Bool) -> some View {
-        Button {
-            Task {
-                await model.pick(member)
-                announce(model.error)
-            }
-        } label: {
-            PlaceSetting(
-                name: member.name,
-                index: member.position,
-                isBusy: model.pickingID == member.id,
-                size: size,
-                isBeside: isBeside
-            )
-            .contentShape(.rect)
-        }
-        .buttonStyle(PressStyle())
-        .disabled(model.pickingID != nil)
-        // The name once, not the initial's and then the text's.
-        .accessibilityLabel(model.label(for: member))
     }
 
     /// As tall as a row of places, so that the pill does not jump when two adults arrive.
@@ -192,5 +155,49 @@ struct WhichIsYouView: View {
 
     private func announceFailure() {
         if case .failed(let message) = model.list { announce(message) }
+    }
+}
+
+/// The adults to choose from, two across with an odd one centred, or in one column.
+struct AdultPlaces: View {
+    let adults: [MemberSummary]
+    let model: WhichIsYouModel
+    let size: PlaceSetting.Size
+    let isColumn: Bool
+
+    var body: some View {
+        let across = isColumn ? 1 : 2
+        let rows = stride(from: 0, to: adults.count, by: across).map {
+            Array(adults[$0..<min($0 + across, adults.count)])
+        }
+        VStack(spacing: isColumn ? 20 : Space.xxl) {
+            ForEach(rows, id: \.first?.id) { row in
+                HStack(alignment: .top, spacing: 20) {
+                    ForEach(row, content: place)
+                }
+            }
+        }
+    }
+
+    private func place(_ member: MemberSummary) -> some View {
+        Button {
+            Task {
+                await model.pick(member)
+                announce(model.error)
+            }
+        } label: {
+            PlaceSetting(
+                name: member.name,
+                index: member.position,
+                isBusy: model.pickingID == member.id,
+                size: size,
+                isBeside: isColumn
+            )
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .disabled(model.pickingID != nil)
+        // The name once, not the initial's and then the text's.
+        .accessibilityLabel(model.label(for: member))
     }
 }

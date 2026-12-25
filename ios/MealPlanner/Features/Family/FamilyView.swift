@@ -2,7 +2,17 @@ import SwiftUI
 
 /// The Family tab: everyone round their table, as in setup, with all their allergies.
 struct FamilyView: View {
+    private enum Sheet: Identifiable {
+        case invite, whichIsYou
+        var id: Self { self }
+    }
+
+    private let app: AppModel
+    private let leaving: LeavingModel
     @State private var model: FamilyModel
+    /// Here and not on its sheet, which can be closed while a code is being made.
+    @State private var inviting: InviteModel
+    @State private var sheet: Sheet?
     /// How wide the widest word is that anyone's place has to hold, in each lettering.
     @State private var widestWords: [SetupPlace.Lettering: CGFloat] = [:]
     /// Never asked for a scene, so it is bare cloth.
@@ -10,8 +20,11 @@ struct FamilyView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
 
-    init(app: AppModel) {
+    init(app: AppModel, leaving: LeavingModel) {
+        self.app = app
+        self.leaving = leaving
         _model = State(initialValue: FamilyModel(app: app))
+        _inviting = State(initialValue: InviteModel(app: app))
     }
 
     var body: some View {
@@ -36,6 +49,19 @@ struct FamilyView: View {
         // Each time the page comes up, and when the app comes back to the front.
         .task(id: scenePhase) {
             if scenePhase == .active { await model.load() }
+        }
+        // They are in another household. What is up, and any code, is about the one before.
+        .onChange(of: model.householdID) {
+            sheet = nil
+            inviting = InviteModel(app: app)
+            // Nobody to read when they are out of it, and this page is going.
+            if $1 != nil { Task { await model.load() } }
+        }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .invite: InviteSheet(model: inviting)
+            case .whichIsYou: ChooseMeSheet(app: app)
+            }
         }
     }
 
@@ -163,7 +189,7 @@ struct FamilyView: View {
                 DishPicture(dish: laid.dish, diameter: laid.diameter)
                     .position(x: room.tableWidth / 2 + laid.centre.x, y: laid.centre.y)
             }
-            TabTitle(nil, isLarge: room.isCard) { menu }
+            TabTitle(nil, isLarge: room.isCard) { FamilyMenu(leaving: leaving) }
         }
         .frame(height: room.isCard ? 300 : Self.sheetTop(in: room, isList: true))
     }
@@ -185,27 +211,7 @@ struct FamilyView: View {
     // MARK: What is on both
 
     private func title(in room: SetupRoom) -> some View {
-        TabTitle("Family", isLarge: room.isCard, windowButtons: room.windowButtons) { menu }
-    }
-
-    /// What it opens is still to come.
-    private var menu: some View {
-        Button {} label: {
-            Image(systemName: "ellipsis")
-                .font(.bodyText.weight(.bold))
-                .foregroundStyle(Palette.ink)
-                .frame(width: 44, height: 44)
-                .background {
-                    Circle()
-                        .fill(Palette.card)
-                        .shadow(color: Palette.shadow.opacity(0.16), radius: 6, y: 3)
-                }
-                .contentShape(.circle)
-        }
-        .buttonStyle(PressStyle())
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .accessibilityLabel("Menu")
-        .accessibilitySortPriority(ReadingOrder.menu)
+        TabTitle("Family", isLarge: room.isCard, windowButtons: room.windowButtons) { FamilyMenu(leaving: leaving) }
     }
 
     @ViewBuilder
@@ -214,16 +220,16 @@ struct FamilyView: View {
             FamilyNote(note: note, isReading: model.isReading) {
                 switch note {
                 case .allergiesNotRead, .notChecked: Task { await readAgain() }
-                // What it opens is still to come.
-                case .whichIsYou: break
+                case .whichIsYou: sheet = .whichIsYou
                 }
             }
         }
     }
 
-    /// What it opens is still to come.
     private var invite: some View {
-        PrimaryButton("Invite another adult", systemImage: "person.badge.plus", isOutlined: true) {}
+        PrimaryButton("Invite another adult", systemImage: "person.badge.plus", isOutlined: true) {
+            sheet = .invite
+        }
     }
 
     private var later: some View {
@@ -258,6 +264,8 @@ private extension SetupRoom {
 
 #if DEBUG
 #Preview {
-    if let app = offlineModel(arguments: ["-signedIn", "familyme"]) { FamilyView(app: app) }
+    if let app = offlineModel(arguments: ["-signedIn", "familyme"]) {
+        FamilyView(app: app, leaving: LeavingModel(app: app))
+    }
 }
 #endif

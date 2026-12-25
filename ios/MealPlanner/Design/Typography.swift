@@ -17,6 +17,8 @@ extension Font {
     static let figure = Font.custom("Rubik", size: 17, relativeTo: .headline).weight(.semibold)
     /// A number that has a screen to itself.
     static let largeFigure = Font.custom("Rubik", size: 76, relativeTo: .largeTitle).weight(.semibold)
+    /// An invite code to send.
+    static let inviteFigure = Font.custom("Rubik", size: 42, relativeTo: .largeTitle).weight(.semibold)
     static let codeFigure = Font.custom("Rubik", size: 26, relativeTo: .title).weight(.semibold)
 
     /// 17 regular.

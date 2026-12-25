@@ -10,9 +10,9 @@ import notify
 /// first time. `-signedIn reconnects` can't read the household the first time, and then has none.
 /// `-signedIn unread` is in no household, joins with that code, and then can't read it the first
 /// time. `-signedIn longname` has just joined one whose first adult has a long single name.
-/// `-holdCalls` as well holds each sign-in call, each send of a family and each read of its people,
-/// until the test posts the Darwin notification `uk.familymealplanner.offline.release`, or for five
-/// minutes.
+/// `-holdCalls` as well holds each sign-in call, sign-out, send of a family and read of its people,
+/// each making of a code, each count of the adults and each leave, until the test posts the Darwin
+/// notification `uk.familymealplanner.offline.release`, or for five minutes. One post lets one go.
 ///
 /// For family setup: `-signedIn setup` is in a household with nobody in it, `setupfails` too but
 /// the first send of the family fails as offline, `setupunread` too but the first read after it is
@@ -23,7 +23,8 @@ import notify
 /// For the Family page: `-signedIn family` is in a household of Sam, Alex (vegetarian), Leo (4 to 6,
 /// nuts) and Mia (toddler, dairy), and has not said who they are. `familyme` is Sam there, the only
 /// adult with an account, and has made no invite. The rest are as `familyme`, but `familytwo` has
-/// the invite K7M2PQ and two adults, `familynine` is the nine below with three allergies for Noah
+/// the invite K7M2PQ and two adults, `familystuck` has those too, and making a new code, leaving and
+/// signing out all fail there as offline, `familynine` is the nine below with three allergies for Noah
 /// and all seven for Grandad, `familynew` has an allergy for Leo that this version doesn't know,
 /// `familyfails` can't read the people the first time, and `familylong` has Christopherson for Alex.
 ///
@@ -48,9 +49,11 @@ func offlineModel(arguments: [String]) -> AppModel? {
     let draft = arguments.firstIndex(of: "-setupDraft")
         .flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
     draft.flatMap(offlineDraft)?.save(to: defaults)
+    // One for both, or a call released in one would leave the next in the other released already.
+    let hold = arguments.contains("-holdCalls") ? OfflineHold() : nil
     let app = AppModel(
-        auth: OfflineAuth(isSignedIn: scenario != nil, holdsCalls: arguments.contains("-holdCalls")),
-        households: OfflineHouseholds(scenario: scenario, holdsCalls: arguments.contains("-holdCalls")),
+        auth: OfflineAuth(isSignedIn: scenario != nil, canSignOut: scenario != "familystuck", hold: hold),
+        households: OfflineHouseholds(scenario: scenario, hold: hold),
         defaults: defaults
     )
     // Or an adult already in a household is taken straight to the tabs.
@@ -98,13 +101,13 @@ actor OfflineHouseholds: HouseholdServicing {
     private var sends: UInt64 = 0
     private let sendsToken: Int32
 
-    init(scenario: String?, holdsCalls: Bool = false) {
+    init(scenario: String?, hold: OfflineHold? = nil) {
         self.scenario = scenario
         var token: Int32 = 0
         notify_register_check("uk.familymealplanner.offline.sends", &token)
         notify_set_state(token, 0)
         sendsToken = token
-        hold = holdsCalls ? OfflineHold() : nil
+        self.hold = hold
         people = Self.people(in: scenario)
         let count: Int?
         var me: UUID?
@@ -113,7 +116,7 @@ actor OfflineHouseholds: HouseholdServicing {
             count = 0
         case "crowd", "nolist", "longname", "family":
             count = people.count
-        case "familyme", "familytwo", "familynine", "familynew", "familyfails", "familylong":
+        case "familyme", "familytwo", "familystuck", "familynine", "familynew", "familyfails", "familylong":
             count = people.count
             me = people.first?.id
         default:
@@ -121,8 +124,8 @@ actor OfflineHouseholds: HouseholdServicing {
         }
         household = count.map { HouseholdSummary(id: UUID(), name: "Our family", memberCount: $0, myMemberID: me) }
         // Whoever has just joined was let in by someone.
-        adults = ["familytwo", "crowd", "nolist", "longname"].contains(scenario) ? 2 : 1
-        invite = scenario == "familytwo" ? Self.invite(code: "K7M2PQ") : nil
+        adults = ["familytwo", "familystuck", "crowd", "nolist", "longname"].contains(scenario) ? 2 : 1
+        invite = ["familytwo", "familystuck"].contains(scenario) ? Self.invite(code: "K7M2PQ") : nil
     }
 
     /// Who is in the household, or will be once it has been joined.
@@ -133,7 +136,8 @@ actor OfflineHouseholds: HouseholdServicing {
             people = ["Sam", "Alex", "Grandma and Grandad", "Mia"].map { DraftPerson(name: $0) }
         case "longname":
             people = ["Christopher", "Sam"].map { DraftPerson(name: $0) }
-        case "family", "familyme", "familytwo", "familynine", "familynew", "familyfails", "familylong":
+        case "family", "familyme", "familytwo", "familystuck", "familynine", "familynew", "familyfails",
+             "familylong":
             let draft = offlineDraft(scenario == "familynine" ? "nine" : "four")
             people = (draft?.people ?? []).map {
                 var person = $0
@@ -188,12 +192,17 @@ actor OfflineHouseholds: HouseholdServicing {
 
     func currentInvite() async throws -> Invite? { invite }
     func makeInvite() async throws -> Invite {
+        try await hold?.wait()
+        try failIfStuck()
         // A second one can be told from the first.
         let new = Self.invite(code: invite?.code == "K7M2PQ" ? "W4XR8T" : "K7M2PQ")
         invite = new
         return new
     }
-    func adultCount() async throws -> Int { adults }
+    func adultCount() async throws -> Int {
+        try await hold?.wait()
+        return adults
+    }
     func finishSetup(_ draft: SetupDraft) async throws {
         // Before it is held, so that one still waiting counts too.
         sends += 1
@@ -221,18 +230,25 @@ actor OfflineHouseholds: HouseholdServicing {
         throw ServiceError.offline
     }
 
+    private func failIfStuck() throws {
+        if scenario == "familystuck" { throw ServiceError.offline }
+    }
+
     func linkMe(to memberID: UUID) async throws {
         if scenario == "crowd" { throw ServiceError.offline }
         household = summary(memberCount: people.count, myMemberID: memberID)
     }
     func leave() async throws {
+        try await hold?.wait()
+        try failIfStuck()
         household = nil
         invite = nil
         adults = 1
     }
 
+    /// The one they are in, or a new one.
     private func summary(memberCount: Int, myMemberID: UUID? = nil) -> HouseholdSummary {
-        HouseholdSummary(id: UUID(), name: "Our family", memberCount: memberCount, myMemberID: myMemberID)
+        HouseholdSummary(id: household?.id ?? UUID(), name: "Our family", memberCount: memberCount, myMemberID: myMemberID)
     }
 }
 #endif

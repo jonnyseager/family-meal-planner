@@ -85,6 +85,39 @@ struct AppModelTests {
         await eventually { app.phase == .needsHousehold }
     }
 
+    /// The answer that counts is the newest one's, so whoever asked first waits for that too.
+    @Test func aRefreshEndsWithTheNewestOne() async {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        await households.hold()
+        let app = app
+        let first = Task { await app.refresh() }
+        await eventually { await households.heldCurrent == 1 }
+        let second = Task { await app.refresh() }
+        await eventually { await households.heldCurrent == 2 }
+        var firstIsBack = false
+        let watch = Task {
+            _ = await first.value
+            firstIsBack = true
+        }
+        await households.resolveCurrent(0, with: .success(nil))
+        await settle()
+        #expect(!firstIsBack)
+        #expect(app.phase == .ready)
+        let newest = summary(memberCount: 2)
+        await households.resolveCurrent(1, with: .success(newest))
+        await watch.value
+        #expect(await first.value)
+        #expect(await second.value)
+        #expect(app.householdID == newest.id)
+    }
+
+    @Test func aRefreshSaysWhetherItWorked() async {
+        await startSignedIn(summary(memberCount: 3), phase: .ready)
+        #expect(await app.refresh())
+        await households.fail(current: ServiceError.offline)
+        #expect(await app.refresh() == false)
+    }
+
     // MARK: When the household can't be read
 
     @Test func aFailedFirstLoadStaysLoadingAndSaysWhy() async {
@@ -216,14 +249,16 @@ struct AppModelTests {
 
     /// Makes the sign-out end the session before it returns, as the real one nearly always does,
     /// and then wait until the app has `phase`.
-    private func signOutEndsTheSession(signingBackIn: Bool = false) {
+    private func signOutEndsTheSession(signingBackIn: Bool = false, thenFails: Bool = false) {
         let (app, auth) = (app, auth)
         auth.onSignOut { @MainActor in
             auth.send(false)
             for _ in 0..<2000 where app.phase != .signedOut { try await Task.sleep(for: .milliseconds(1)) }
-            guard signingBackIn else { return }
-            auth.send(true)
-            for _ in 0..<2000 where app.phase != .setup { try await Task.sleep(for: .milliseconds(1)) }
+            if signingBackIn {
+                auth.send(true)
+                for _ in 0..<2000 where app.phase != .setup { try await Task.sleep(for: .milliseconds(1)) }
+            }
+            if thenFails { throw ServiceError.offline }
         }
     }
 
@@ -264,6 +299,43 @@ struct AppModelTests {
         auth.send(false)
         await eventually { app.phase == .signedOut }
         #expect(app.setupNotice == .signedOut)
+    }
+
+    /// Telling the server failed, long after the session had ended. There is nobody it is any use to.
+    @Test(arguments: [false, true])
+    func aSignOutThatFailsAfterItHasWorkedIsNoFailure(signingBackIn: Bool) async {
+        await startSignedIn(summary(memberCount: 0), phase: .setup)
+        signOutEndsTheSession(signingBackIn: signingBackIn, thenFails: true)
+        await #expect(throws: Never.self) { try await app.signOutByChoice() }
+        #expect(app.phase == (signingBackIn ? .setup : .signedOut))
+    }
+
+    /// The old sign-out ends while the next session is waiting for one of its own.
+    @Test func aLateSignOutKeepsTheChoiceOfTheNextSession() async throws {
+        await startSignedIn(summary(memberCount: 0), phase: .setup)
+        let (app, auth) = (app, auth)
+        let (first, second) = (Gate(), Gate())
+        auth.onSignOut {
+            auth.send(false)
+            try await first.wait()
+        }
+        let old = Task { try await app.signOutByChoice() }
+        await eventually { app.phase == .signedOut }
+        auth.send(true)
+        await eventually { app.phase == .setup }
+        leftOverDraft()
+        auth.onSignOut { try await second.wait() }
+        let new = Task { try await app.signOutByChoice() }
+        await settle()
+        first.open()
+        try await old.value
+        // It ends by the session change, with the call still out. They asked for it, so nothing is owed.
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        #expect(app.setupNotice == nil)
+        #expect(!SetupDraft.isSaved(in: defaults))
+        second.open()
+        try await new.value
     }
 
     // The session ends at once, but telling the server can take a minute with no connection.
@@ -323,7 +395,7 @@ struct AppModelTests {
         try await leave.value
         #expect(app.phase == .needsHousehold)
         await households.resolveCurrent(0, with: .success(summary(memberCount: 3)))
-        await read.value
+        _ = await read.value
         #expect(app.phase == .needsHousehold)
     }
 
@@ -372,7 +444,7 @@ struct AppModelTests {
         let read = Task { await app.refresh() }
         await eventually { await households.heldCurrent == index + 1 }
         await households.resolveCurrent(index, with: .success(answer))
-        await read.value
+        _ = await read.value
     }
 
     @Test(arguments: [false, true])
@@ -453,7 +525,7 @@ struct AppModelTests {
         try await leave.value
         #expect(app.phase == .needsHousehold)
         await households.resolveCurrent(1, with: .success(summary(memberCount: 2)))
-        await read.value
+        _ = await read.value
         #expect(app.phase == .pickMe)
     }
 
@@ -830,7 +902,9 @@ struct AppModelTests {
         #expect(try await fails.members().count == 4)
     }
 
-    @Test(arguments: ["family", "familyme", "familytwo", "familynine", "familynew", "familyfails", "familylong"])
+    @Test(arguments: [
+        "family", "familyme", "familytwo", "familystuck", "familynine", "familynew", "familyfails", "familylong",
+    ])
     func whoTheOfflineFamiliesAreLinkedTo(scenario: String) async throws {
         let households = OfflineHouseholds(scenario: scenario)
         let household = try #require(try await households.current())
@@ -840,8 +914,9 @@ struct AppModelTests {
         #expect(household.memberCount == people.count)
         #expect(household.myMemberID == (scenario == "family" ? nil : people[0].id))
         #expect(people[0].name == "Sam")
-        #expect(try await households.adultCount() == (scenario == "familytwo" ? 2 : 1))
-        #expect(try await households.currentInvite()?.code == (scenario == "familytwo" ? "K7M2PQ" : nil))
+        let hasTwo = ["familytwo", "familystuck"].contains(scenario)
+        #expect(try await households.adultCount() == (hasTwo ? 2 : 1))
+        #expect(try await households.currentInvite()?.code == (hasTwo ? "K7M2PQ" : nil))
     }
 
     @Test func anOfflineInviteIsKeptUntilAnotherIsMadeOrTheyLeave() async throws {
@@ -855,6 +930,31 @@ struct AppModelTests {
         #expect(try await households.currentInvite() == second)
         try await households.leave()
         #expect(try await households.currentInvite() == nil)
+    }
+
+    @Test func theStuckHouseholdStaysAsItIs() async throws {
+        let households = OfflineHouseholds(scenario: "familystuck")
+        let before = try #require(try await households.current())
+        await #expect(throws: ServiceError.offline) { try await households.makeInvite() }
+        await #expect(throws: ServiceError.offline) { try await households.leave() }
+        #expect(try await households.current() == before)
+        #expect(try await households.currentInvite()?.code == "K7M2PQ")
+
+        let auth = OfflineAuth(isSignedIn: true, canSignOut: false)
+        await #expect(throws: ServiceError.offline) { try await auth.signOut() }
+        var changes = auth.sessionChanges.makeAsyncIterator()
+        #expect(await changes.next() == true)
+    }
+
+    /// As on the server. A new one would look like another household.
+    @Test func theOfflineHouseholdIsTheSameOneAfterLinking() async throws {
+        let households = OfflineHouseholds(scenario: "family")
+        let before = try #require(try await households.current())
+        let sam = try #require(try await households.members().first)
+        try await households.linkMe(to: sam.id)
+        let after = try #require(try await households.current())
+        #expect(after.id == before.id)
+        #expect(after.myMemberID == sam.id)
     }
 
     @Test func offlineSignOutEndsTheSession() async throws {
@@ -1231,6 +1331,48 @@ struct AppModelTests {
         #expect(app.phase == .pickMe)
     }
 
+    /// The server made the link, and the reply was lost.
+    @Test func aLinkMadeAfterAllMovesOn() async {
+        let model = await pickMe(members: [adult])
+        await households.set(household: summary(memberCount: 1, myMemberID: adult.id))
+        await households.fail(action: ServiceError.offline)
+        await model.pick(adult)
+        await eventually { model.isLinked }
+        #expect(app.phase == .ready)
+    }
+
+    /// On the tabs, where the phase is ready before and after.
+    @Test func aLinkThatCannotBeReadBackIsNotSaidToHaveWorked() async {
+        let household = summary(memberCount: 1)
+        await households.set(members: [adult])
+        await startSignedIn(household, phase: .ready)
+        let model = WhichIsYouModel(app: app)
+        await households.fail(current: ServiceError.offline)
+        await model.pick(adult)
+        #expect(!model.isLinked)
+        #expect(model.error == ServiceError.offline.message)
+        #expect(model.pickingID == nil)
+
+        await households.fail(current: nil)
+        await households.set(household: HouseholdSummary(
+            id: household.id, name: household.name, memberCount: 1, myMemberID: adult.id
+        ))
+        await model.pick(adult)
+        #expect(model.isLinked)
+        #expect(model.error == nil)
+    }
+
+    /// Someone else was linked meanwhile, on another device. The household is what counts.
+    @Test func beingSomeoneElseIsNotLinked() async {
+        await households.set(members: [adult])
+        await startSignedIn(summary(memberCount: 2), phase: .ready)
+        await households.set(household: summary(memberCount: 2, myMemberID: child.id))
+        let model = WhichIsYouModel(app: app)
+        await model.pick(adult)
+        #expect(!model.isLinked)
+        #expect(model.error == "Something went wrong. Try again.")
+    }
+
     @Test func notOnTheListGoesStraightOn() async {
         let model = await pickMe(members: [adult])
         model.notOnList()
@@ -1240,6 +1382,21 @@ struct AppModelTests {
 }
 
 /// Session changes sent by hand.
+/// Holds whatever waits at it until it is opened, or for 20 seconds.
+final class Gate: Sendable {
+    private let isOpen = OSAllocatedUnfairLock(initialState: false)
+
+    func open() { isOpen.withLock { $0 = true } }
+
+    func wait() async throws {
+        for _ in 0..<20_000 {
+            if isOpen.withLock({ $0 }) { return }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        Issue.record("The gate was never opened")
+    }
+}
+
 final class FakeSessions: AuthServicing {
     let sessionChanges: AsyncStream<Bool>
     private let continuation: AsyncStream<Bool>.Continuation
@@ -1274,6 +1431,10 @@ actor FakeHouseholds: HouseholdServicing {
     private var people: [MemberSummary] = []
     private var currentFailure: (any Error)?
     private var actionFailure: (any Error)?
+    /// For the one call only, whatever else fails.
+    private var failures: [(call: Call, error: any Error)] = []
+    private var invite: Invite?
+    private var adults = 1
     private var holding = false
     private var heldActions: [CheckedContinuation<Void, Never>] = []
     private var currents: [CheckedContinuation<Result<HouseholdSummary?, any Error>, Never>?] = []
@@ -1285,6 +1446,14 @@ actor FakeHouseholds: HouseholdServicing {
     func set(members: [MemberSummary]) { people = members }
     func fail(current: (any Error)?) { currentFailure = current }
     func fail(action: (any Error)?) { actionFailure = action }
+    /// This call fails, and no other. Nil lets it work again.
+    func fail(_ call: Call, with error: (any Error)?) {
+        failures.removeAll { $0.call == call }
+        if let error { failures.append((call, error)) }
+    }
+    /// The code that works now.
+    func set(invite: Invite?) { self.invite = invite }
+    func set(adults: Int) { self.adults = adults }
     /// Calls made from now on wait to be answered.
     func hold() { holding = true }
     /// Lets the held writes go. Reads stay held until each is answered.
@@ -1299,6 +1468,22 @@ actor FakeHouseholds: HouseholdServicing {
             return
         }
         heldActions.removeFirst().resume()
+    }
+    /// Lets go only the write that has waited least.
+    func releaseLast() {
+        guard !heldActions.isEmpty else {
+            Issue.record("No write is being held")
+            return
+        }
+        heldActions.removeLast().resume()
+    }
+    /// Lets everything go, reads too, and holds nothing more.
+    func stopHolding() {
+        holding = false
+        release()
+        for index in currents.indices where currents[index] != nil {
+            resolveCurrent(index, with: currentFailure.map { .failure($0) } ?? .success(household))
+        }
     }
     func resolveCurrent(_ index: Int, with result: Result<HouseholdSummary?, any Error>) {
         guard currents.indices.contains(index), let held = currents[index] else {
@@ -1323,15 +1508,18 @@ actor FakeHouseholds: HouseholdServicing {
     func join(code: String) async throws { try await record(.join(code)) }
     func currentInvite() async throws -> Invite? {
         try await record(.currentInvite)
-        return nil
+        return invite
     }
+    /// K7M2PQ, and then W4XR8T.
     func makeInvite() async throws -> Invite {
         try await record(.makeInvite)
-        return Invite(code: "K7M2PQ", expiresAt: .distantFuture)
+        let new = Invite(code: invite?.code == "K7M2PQ" ? "W4XR8T" : "K7M2PQ", expiresAt: .distantFuture)
+        invite = new
+        return new
     }
     func adultCount() async throws -> Int {
         try await record(.adultCount)
-        return 1
+        return adults
     }
     func finishSetup(_ draft: SetupDraft) async throws {
         sent.append(draft)
@@ -1368,6 +1556,7 @@ actor FakeHouseholds: HouseholdServicing {
             giveUpLater()
             await withCheckedContinuation { heldActions.append($0) }
         }
+        if let failure = failures.first(where: { $0.call == call }) { throw failure.error }
         if let actionFailure { throw actionFailure }
     }
 }

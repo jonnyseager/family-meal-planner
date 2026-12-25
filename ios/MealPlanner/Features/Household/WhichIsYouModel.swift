@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// Lets an adult who has just joined say which person in the family they are.
+/// Lets an adult say which person in the family they are: when they have just joined, or later on the
+/// Family tab.
 @Observable @MainActor
 final class WhichIsYouModel {
     enum List: Equatable {
@@ -18,10 +19,16 @@ final class WhichIsYouModel {
 
     private let app: AppModel
     private var isLoading = false
+    /// The person last tapped.
+    private var picked: UUID?
 
     init(app: AppModel) {
         self.app = app
     }
+
+    /// The household says they are the person they tapped. That can come after a failure was shown, if only
+    /// the reply was lost.
+    var isLinked: Bool { picked != nil && picked == app.myMemberID }
 
     /// What VoiceOver calls a person's row: what is happening while they are being linked.
     func label(for member: MemberSummary) -> String {
@@ -45,6 +52,7 @@ final class WhichIsYouModel {
     func pick(_ member: MemberSummary) async {
         guard pickingID == nil else { return }
         error = nil
+        picked = member.id
         pickingID = member.id
         defer { pickingID = nil }
         do {
@@ -53,11 +61,13 @@ final class WhichIsYouModel {
             return
         } catch {
             self.error = ServiceError.from(error).message
+            // Not waited for, as on a bad connection it can take as long to fail.
+            Task { await app.refresh() }
             return
         }
         await app.refresh()
-        // Still here: the link was made, but could not be read back. Picking again tries again.
-        if app.phase == .pickMe { error = app.loadError }
+        // The link was made, but could not be read back. Picking again tries again.
+        if !isLinked { error = app.loadError ?? ServiceError.unexpected("not linked").message }
     }
 
     func notOnList() {

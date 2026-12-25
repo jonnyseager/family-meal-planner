@@ -93,13 +93,10 @@ final class FamilyTests: XCTestCase {
         _ = waitUntilStill(app.staticTexts[four[0]])
         add(screenshot(named: "family-four"))
 
-        // What these open is not built yet.
         for button in ["Menu", "Invite another adult"] {
             XCTAssertTrue(app.buttons[button].isHittable, "\(button) can't be tapped")
             XCTAssertGreaterThanOrEqual(app.buttons[button].frame.height, 44)
-            app.buttons[button].tap()
         }
-        assertShows(four, in: app)
         XCTAssertFalse(app.buttons["Try again"].exists)
         XCTAssertFalse(app.buttons["Choose"].exists)
         assertNobodyOverlaps(count: 4, in: app)
@@ -157,8 +154,6 @@ final class FamilyTests: XCTestCase {
         _ = waitUntilStill(choose)
         add(screenshot(named: "family-which-is-you"))
         XCTAssertGreaterThanOrEqual(choose.frame.height, 44)
-        choose.tap()
-        XCTAssertTrue(app.staticTexts["Which of these is you?"].exists)
         assertNobodyOverlaps(count: 4, in: app)
         assertScrollsClearOfTabBar(app.staticTexts[later], in: app)
     }
@@ -230,7 +225,6 @@ final class FamilyTests: XCTestCase {
         assertNobodyOverlaps(count: 9, in: app)
         add(screenshot(named: "family-nine"))
         assertScrollsClearOfTabBar(app.buttons["Invite another adult"], in: app)
-        app.buttons["Invite another adult"].tap()
         assertScrollsClearOfTabBar(app.staticTexts[later], in: app)
         add(screenshot(named: "family-nine-end"))
         assertNobodyOverlaps(count: 9, in: app)
@@ -274,7 +268,6 @@ final class FamilyTests: XCTestCase {
         add(screenshot(named: "family-which-is-you-ax5"))
         let choose = app.buttons["Choose"]
         reveal(choose, in: app)
-        choose.tap()
         assertIsAList(count: 4, in: app)
     }
 
@@ -441,6 +434,480 @@ final class FamilyTests: XCTestCase {
         for person in people(in: app).allElementsBoundByIndex {
             XCTAssertTrue(person.isHittable, "\(person.label) is covered", line: line)
         }
+    }
+
+    // MARK: Inviting another adult
+
+    private let offline = "You're offline. Check your connection and try again."
+    private let always = "They'll get the same plan and list, and can change things too."
+
+    /// What is said of the offline invites, which last a week.
+    private var worksUntil: String {
+        let day = (Date.now + 7 * 24 * 60 * 60).formatted(Date.VerbatimFormatStyle(
+            format: "\(weekday: .wide) \(day: .defaultDigits) \(month: .wide)",
+            locale: Locale(identifier: "en_GB"), timeZone: .current, calendar: Calendar(identifier: .gregorian)
+        ))
+        return "This code works until \(day), for one person."
+    }
+
+    @MainActor
+    private func openInvite(in app: XCUIApplication) {
+        let invite = app.buttons["Invite another adult"]
+        reveal(invite, in: app)
+        invite.tap()
+        XCTAssertTrue(sheet(in: app).waitForExistence(timeout: 5), "No sheet came up")
+        _ = waitUntilStill(sheetTitle(in: app))
+    }
+
+    /// The one on the sheet. The button behind it says the same.
+    @MainActor
+    private func sheetTitle(in app: XCUIApplication) -> XCUIElement {
+        sheet(in: app).staticTexts["Invite another adult"]
+    }
+
+    /// Drags the invite sheet down by its top edge until it has gone. By its words it might only scroll.
+    /// On an iPad it is a card in the middle, which a tap beside it closes.
+    @MainActor
+    private func closeSheet(in app: XCUIApplication) {
+        let sheet = sheet(in: app)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            sheet.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: -40, dy: 0)).tap()
+        } else {
+            let start = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+                .withOffset(CGVector(dx: 0, dy: 10))
+            // Not off the screen, where nothing is let go.
+            let down = app.frame.maxY - 20 - start.screenPoint.y
+            start.press(
+                forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: down)), withVelocity: .fast,
+                thenHoldForDuration: 0
+            )
+        }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "The sheet stayed")
+    }
+
+    /// The words may change while it is still coming up, and it has to be as tall as the new ones.
+    @MainActor
+    func testTheInviteIsAsTallAsItsWordsEachTime() {
+        let app = open("familytwo")
+        for time in 1...4 {
+            openInvite(in: app)
+            let last = app.staticTexts["That stops the old one working."]
+            XCTAssertTrue(last.waitForExistence(timeout: 5))
+            _ = waitUntilStill(sheetTitle(in: app))
+            add(screenshot(named: "invite-time-\(time)"))
+            XCTAssertLessThanOrEqual(last.frame.maxY, sheet(in: app).frame.maxY, "Cut short, time \(time)")
+            closeSheet(in: app)
+        }
+    }
+
+    @MainActor
+    func testMakingAnInvite() {
+        makeAnInvite(name: "light")
+    }
+
+    @MainActor
+    func testMakingAnInviteDark() {
+        makeAnInvite(appearance: .dark, name: "dark")
+    }
+
+    @MainActor
+    func testMakingAnInviteAtTheLargestTextSize() {
+        makeAnInvite(contentSize: largest, name: "ax5")
+    }
+
+    @MainActor
+    private func makeAnInvite(
+        appearance: XCUIDevice.Appearance = .light, contentSize: String? = nil, name: String
+    ) {
+        let app = open("familyme", appearance: appearance, contentSize: contentSize)
+        openInvite(in: app)
+        let make = app.buttons["Make a code"]
+        XCTAssertTrue(make.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["\(always) We'll make a code for you to send them."].exists)
+        add(screenshot(named: "invite-none-\(name)"))
+        assertOnTheSheet(make, in: app)
+        make.tap()
+
+        let code = app.staticTexts["K7M2PQ"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        _ = waitUntilStill(code)
+        add(screenshot(named: "invite-\(name)"))
+        XCTAssertFalse(make.exists)
+        for words in [always, worksUntil, "That stops the old one working."] {
+            assertOnTheSheet(app.staticTexts[words], in: app)
+        }
+        for button in ["Copy code", "Send invite", "Make a new code"] {
+            assertOnTheSheet(app.buttons[button], in: app)
+            XCTAssertGreaterThanOrEqual(app.buttons[button].frame.height, 44, button)
+        }
+        add(screenshot(named: "invite-\(name)-end"))
+        XCTAssertTrue(app.staticTexts["That stops the old one working."].frame.maxY <= app.frame.maxY)
+
+        // It is in someone's messages by now, so it is the one that is there.
+        scrollSheetToTop(in: app)
+        closeSheet(in: app)
+        openInvite(in: app)
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertFalse(make.exists)
+        XCTAssertTrue(app.buttons["Send invite"].exists)
+    }
+
+    /// What scrolls on the sheet that is up. The page behind it has neither of these.
+    @MainActor
+    private func sheet(in app: XCUIApplication) -> XCUIElement {
+        app.scrollViews.containing(NSPredicate(
+            format: "label BEGINSWITH %@ OR (elementType == %d AND label == 'Sam')",
+            always, XCUIElement.ElementType.button.rawValue
+        )).firstMatch
+    }
+
+    /// Scrolled to if need be, the whole of it can be seen.
+    @MainActor
+    private func assertOnTheSheet(_ element: XCUIElement, in app: XCUIApplication, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 5), "\(element) is not there", line: line)
+        let scroll = sheet(in: app)
+        for _ in 0..<10 {
+            let (frame, room) = (element.frame, scroll.frame.intersection(app.frame))
+            // Taller than there is room for, as the words are in the largest text: to its end is enough.
+            if frame.maxY <= room.maxY + 0.5, frame.minY >= room.minY - 0.5 || frame.height > room.height { return }
+            let up = frame.maxY > room.maxY
+            let middle = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+            let by = min(room.height * 0.4, abs(up ? frame.maxY - room.maxY : room.minY - frame.minY) + 30)
+            middle.press(
+                forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: up ? -by : by)),
+                withVelocity: .slow, thenHoldForDuration: 0.3
+            )
+        }
+        XCTFail("\(element) can't be brought onto the sheet", line: line)
+    }
+
+    @MainActor
+    private func scrollSheetToTop(in app: XCUIApplication) {
+        assertOnTheSheet(sheetTitle(in: app), in: app)
+    }
+
+    @MainActor
+    func testCopyingTheCode() {
+        let app = open("familytwo")
+        openInvite(in: app)
+        let copy = app.buttons["Copy code"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        let (code, before) = (app.staticTexts["K7M2PQ"], app.staticTexts["K7M2PQ"].frame)
+        copy.tap()
+        let copied = app.buttons["Copied"]
+        XCTAssertTrue(copied.waitForExistence(timeout: 2))
+        add(screenshot(named: "invite-copied"))
+        XCTAssertEqual(code.frame, before, "It moved")
+        XCTAssertTrue(copy.waitForExistence(timeout: 10), "It goes on saying so")
+        XCTAssertFalse(copied.exists)
+    }
+
+    /// The system's own sheet. Nothing is sent from it.
+    @MainActor
+    func testSendingTheInvite() {
+        let app = open("familytwo")
+        openInvite(in: app)
+        let send = app.buttons["Send invite"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        send.tap()
+        let share = app.otherElements["ActivityListView"]
+        XCTAssertTrue(share.waitForExistence(timeout: 20), "Nothing to send it with came up")
+        Thread.sleep(forTimeInterval: 1)
+        add(screenshot(named: "invite-send"))
+    }
+
+    @MainActor
+    func testANewCode() {
+        let app = open("familytwo")
+        openInvite(in: app)
+        XCTAssertTrue(app.staticTexts["K7M2PQ"].waitForExistence(timeout: 5))
+        app.buttons["Make a new code"].tap()
+        XCTAssertTrue(app.staticTexts["W4XR8T"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["K7M2PQ"].exists)
+    }
+
+    @MainActor
+    func testANewCodeThatFails() {
+        newCodeFails(contentSize: nil, name: "invite-failed")
+    }
+
+    @MainActor
+    func testANewCodeThatFailsAtTheLargestTextSize() {
+        newCodeFails(contentSize: largest, name: "invite-failed-ax5")
+    }
+
+    @MainActor
+    private func newCodeFails(contentSize: String?, name: String) {
+        let app = open("familystuck", contentSize: contentSize)
+        openInvite(in: app)
+        let make = app.buttons["Make a new code"]
+        XCTAssertTrue(app.staticTexts["K7M2PQ"].waitForExistence(timeout: 5))
+        assertOnTheSheet(make, in: app)
+        make.tap()
+        let why = app.staticTexts[offline].firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 5))
+        assertOnTheSheet(why, in: app)
+        add(screenshot(named: name))
+        XCTAssertTrue(app.staticTexts["K7M2PQ"].exists)
+        XCTAssertTrue(app.buttons["Send invite"].isEnabled)
+        assertOnTheSheet(make, in: app)
+        XCTAssertTrue(make.isEnabled)
+    }
+
+    /// While it is being made, the code that is about to stop can't be sent.
+    @MainActor
+    func testTheOldCodeWhileANewOneIsMade() {
+        let app = launch(["-signedIn", "familytwo", "-holdCalls"], appearance: .light, contentSize: nil)
+        openFamily(in: app)
+        XCTAssertTrue(app.activityIndicators["Loading"].waitForExistence(timeout: 5))
+        releaseCall()
+        assertShows(four, in: app)
+        openInvite(in: app)
+        XCTAssertTrue(app.staticTexts["K7M2PQ"].waitForExistence(timeout: 5))
+        app.buttons["Make a new code"].tap()
+        XCTAssertTrue(app.buttons["Making a code"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Send invite"].isEnabled)
+        XCTAssertFalse(app.buttons["Copy code"].isEnabled)
+        add(screenshot(named: "invite-making"))
+        releaseCall()
+        XCTAssertTrue(app.staticTexts["W4XR8T"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Send invite"].isEnabled)
+    }
+
+    // MARK: Signing out and leaving
+
+    @MainActor
+    private func chooseInMenu(_ item: String, in app: XCUIApplication) {
+        app.buttons["Menu"].tap()
+        let choice = app.buttons[item]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "The menu did not open")
+        choice.tap()
+    }
+
+    @MainActor
+    private func assertAlert(
+        _ title: String, saying message: String, buttons: [String], in app: XCUIApplication, line: UInt = #line
+    ) {
+        let alert = app.alerts[title]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "\"\(title)\" was not said", line: line)
+        XCTAssertTrue(alert.staticTexts[message].exists, "It says something else", line: line)
+        XCTAssertEqual(Set(alert.buttons.allElementsBoundByIndex.map(\.label)), Set(buttons), line: line)
+    }
+
+    private let signOut = "Sign out of Meal Planner on this device?"
+    private let leave = "Leave this household?"
+
+    @MainActor
+    func testSigningOut() {
+        signingOut(appearance: .light, name: "light")
+    }
+
+    @MainActor
+    func testSigningOutDark() {
+        signingOut(appearance: .dark, name: "dark")
+    }
+
+    @MainActor
+    private func signingOut(appearance: XCUIDevice.Appearance, name: String) {
+        let app = open("familyme", appearance: appearance)
+        assertShows(four, in: app)
+        app.buttons["Menu"].tap()
+        XCTAssertTrue(app.buttons["Leave household"].waitForExistence(timeout: 5))
+        _ = waitUntilStill(app.buttons["Leave household"])
+        add(screenshot(named: "menu-\(name)"))
+        app.buttons["Sign out"].tap()
+        assertAlert(
+            signOut, saying: "Your family stays saved. Sign in again to see it.", buttons: ["Sign out", "Cancel"],
+            in: app
+        )
+        add(screenshot(named: "sign-out-\(name)"))
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        assertShows(four, in: app)
+
+        chooseInMenu("Sign out", in: app)
+        XCTAssertTrue(app.alerts[signOut].waitForExistence(timeout: 5))
+        app.alerts.buttons["Sign out"].tap()
+        XCTAssertTrue(app.buttons["Email me a code"].waitForExistence(timeout: 10))
+        // Long enough for a notice that they were signed out to have come up.
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    /// The menu may be the only way out of a family that can't be read.
+    @MainActor
+    func testSigningOutWithNoFamilyRead() {
+        let app = open("familyfails")
+        XCTAssertTrue(app.staticTexts["We couldn't read your family"].waitForExistence(timeout: 10))
+        chooseInMenu("Sign out", in: app)
+        XCTAssertTrue(app.alerts[signOut].waitForExistence(timeout: 5))
+        app.alerts.buttons["Sign out"].tap()
+        XCTAssertTrue(app.buttons["Email me a code"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testLeavingAsTheOnlyAdult() {
+        let app = open("familyme")
+        assertShows(four, in: app)
+        let words = "You're the only adult in it, so everything saved here will be deleted for good."
+        chooseInMenu("Leave household", in: app)
+        assertAlert(leave, saying: words, buttons: ["Leave and delete", "Cancel"], in: app)
+        add(screenshot(named: "leave-only-adult"))
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        assertShows(four, in: app)
+
+        chooseInMenu("Leave household", in: app)
+        XCTAssertTrue(app.alerts[leave].waitForExistence(timeout: 5))
+        app.alerts.buttons["Leave and delete"].tap()
+        XCTAssertTrue(app.staticTexts["Set up your household"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    @MainActor
+    func testLeavingOthersBehind() {
+        let app = open("familytwo", appearance: .dark)
+        assertShows(four, in: app)
+        chooseInMenu("Leave household", in: app)
+        assertAlert(
+            leave, saying: "The other adults keep the plan and the list. You'll need a new code to come back.",
+            buttons: ["Leave", "Cancel"], in: app
+        )
+        add(screenshot(named: "leave-others-dark"))
+        app.alerts.buttons["Leave"].tap()
+        XCTAssertTrue(app.staticTexts["Set up your household"].waitForExistence(timeout: 10))
+    }
+
+    /// The count is waited for, but not for long.
+    @MainActor
+    func testLeavingWhenTheAdultsAreNotCounted() {
+        let app = launch(["-signedIn", "familytwo", "-holdCalls"], appearance: .light, contentSize: nil)
+        openFamily(in: app)
+        // The family has not been read either.
+        XCTAssertTrue(app.activityIndicators["Loading"].waitForExistence(timeout: 5))
+        chooseInMenu("Leave household", in: app)
+        assertAlert(
+            leave, saying: "If you're the only adult in it, everything saved here will be deleted for good.",
+            buttons: ["Leave", "Cancel"], in: app
+        )
+        add(screenshot(named: "leave-unknown"))
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Menu"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testStillInTheHousehold() {
+        let app = open("familystuck")
+        assertShows(four, in: app)
+        chooseInMenu("Leave household", in: app)
+        XCTAssertTrue(app.alerts[leave].waitForExistence(timeout: 5))
+        app.alerts.buttons["Leave"].tap()
+        assertAlert("You're still in this household", saying: offline, buttons: ["OK"], in: app)
+        add(screenshot(named: "leave-failed"))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        assertShows(four, in: app)
+    }
+
+    @MainActor
+    func testSigningOutThatFails() {
+        let app = open("familystuck")
+        assertShows(four, in: app)
+        chooseInMenu("Sign out", in: app)
+        XCTAssertTrue(app.alerts[signOut].waitForExistence(timeout: 5))
+        app.alerts.buttons["Sign out"].tap()
+        assertAlert("We couldn't sign you out", saying: offline, buttons: ["OK"], in: app)
+        add(screenshot(named: "sign-out-failed"))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        assertShows(four, in: app)
+    }
+
+    /// A slow one, which they have not waited for.
+    @MainActor
+    func testSigningOutThatFailsOnAnotherTab() {
+        let app = signOutSlowly()
+        tab("Week", in: app).tap()
+        waitForWeek(in: app)
+        releaseCall()
+        assertAlert("We couldn't sign you out", saying: offline, buttons: ["OK"], in: app)
+        add(screenshot(named: "sign-out-failed-on-week"))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        waitForWeek(in: app)
+        tab("Family", in: app).tap()
+        XCTAssertTrue(app.buttons["Menu"].waitForExistence(timeout: 5))
+    }
+
+    /// Or with the invite up, which it must be said over or instead of.
+    @MainActor
+    func testSigningOutThatFailsWithASheetUp() {
+        let app = signOutSlowly()
+        openInvite(in: app)
+        releaseCall()
+        assertAlert("We couldn't sign you out", saying: offline, buttons: ["OK"], in: app)
+        add(screenshot(named: "sign-out-failed-over-a-sheet"))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+    }
+
+    /// Has said yes to signing out, which will fail once the test lets it.
+    @MainActor
+    private func signOutSlowly() -> XCUIApplication {
+        let app = launch(["-signedIn", "familystuck", "-holdCalls"], appearance: .light, contentSize: nil)
+        openFamily(in: app)
+        XCTAssertTrue(app.activityIndicators["Loading"].waitForExistence(timeout: 5))
+        releaseCall()
+        assertShows(four, in: app)
+        chooseInMenu("Sign out", in: app)
+        XCTAssertTrue(app.alerts[signOut].waitForExistence(timeout: 5))
+        app.alerts.buttons["Sign out"].tap()
+        let busy = app.buttons["Signing out"]
+        XCTAssertTrue(busy.waitForExistence(timeout: 5))
+        XCTAssertFalse(busy.isEnabled)
+        add(screenshot(named: "signing-out"))
+        return app
+    }
+
+    // MARK: Which is you
+
+    @MainActor
+    func testChoosingWhichIsYou() {
+        chooseSam(name: "choose")
+    }
+
+    @MainActor
+    func testChoosingWhichIsYouDark() {
+        chooseSam(appearance: .dark, name: "choose-dark")
+    }
+
+    @MainActor
+    func testChoosingWhichIsYouAtTheLargestTextSize() {
+        chooseSam(contentSize: largest, name: "choose-ax5")
+    }
+
+    @MainActor
+    private func chooseSam(
+        appearance: XCUIDevice.Appearance = .light, contentSize: String? = nil, name: String
+    ) {
+        let app = open("family", appearance: appearance, contentSize: contentSize)
+        let choose = app.buttons["Choose"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        reveal(choose, in: app)
+        choose.tap()
+        let sam = app.buttons["Sam"]
+        XCTAssertTrue(sam.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Alex"].exists)
+        for child in ["Leo", "Mia"] { XCTAssertFalse(app.buttons[child].exists) }
+        _ = waitUntilStill(sam)
+        add(screenshot(named: name))
+        assertOnTheSheet(app.buttons["Alex"], in: app)
+        assertOnTheSheet(sam, in: app)
+        sam.tap()
+        XCTAssertTrue(sam.waitForNonExistence(timeout: 5), "The sheet stayed")
+        XCTAssertTrue(app.staticTexts[four[0]].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Which of these is you?"].exists)
+        XCTAssertFalse(choose.exists)
     }
 
     // MARK: From setup

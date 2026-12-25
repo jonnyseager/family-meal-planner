@@ -4,24 +4,39 @@ import SwiftUI
 struct RootView: View {
     let app: AppModel
     /// Between one alert coming down and the next going up. Tests make it long, to see who waits.
-    var alertGap = Duration.milliseconds(600)
+    private let alertGap: Duration
+    /// Here and not on the Family tab, which may not be in front by the time there is something to say.
+    @State private var leaving: LeavingModel
     @State private var table = Table()
     /// The alert that is up. It follows `wantedAlert`.
     @State private var alert: AppAlert?
     /// When the last one was taken down.
     @State private var alertCameDown: ContinuousClock.Instant?
+    @Environment(\.scenePhase) private var scenePhase
+
+    init(app: AppModel, leaving: LeavingModel? = nil, alertGap: Duration = .milliseconds(600)) {
+        self.app = app
+        self.alertGap = alertGap
+        _leaving = State(initialValue: leaving ?? LeavingModel(app: app))
+    }
 
     private enum AppAlert: Equatable {
         case alreadyInHousehold
         case setup(SetupNotice)
+        case leaving(LeavingModel.Alert)
     }
 
     private var wantedAlert: AppAlert? {
-        app.showsAlreadyInHousehold ? .alreadyInHousehold : app.visibleSetupNotice.map(AppAlert.setup)
+        if app.showsAlreadyInHousehold { return .alreadyInHousehold }
+        return app.visibleSetupNotice.map(AppAlert.setup) ?? leaving.alert.map(AppAlert.leaving)
     }
 
     private var shownNotice: SetupNotice? {
         if case .setup(let notice) = alert { notice } else { nil }
+    }
+
+    private var shownLeaving: LeavingModel.Alert? {
+        if case .leaving(let alert) = alert { alert } else { nil }
     }
 
     var body: some View {
@@ -64,6 +79,22 @@ struct RootView: View {
         } message: { notice in
             Text(notice.message)
         }
+        .alert(
+            shownLeaving?.title ?? "",
+            isPresented: Binding(
+                get: { shownLeaving != nil },
+                // As above: still to be answered unless one of its buttons was tapped.
+                set: { if !$0, shownLeaving != nil { takeAlertDown() } }
+            ),
+            presenting: shownLeaving
+        ) { alert in
+            LeavingButtons(alert: alert, leaving: leaving)
+        } message: { alert in
+            Text(alert.message)
+        }
+        .onChange(of: scenePhase) {
+            if $1 == .background { leaving.putAway() }
+        }
         .task(id: [wantedAlert, alert]) { await followWantedAlert() }
         .task { await app.start() }
     }
@@ -100,7 +131,7 @@ struct RootView: View {
             case .pickMe:
                 WhichIsYouView(app: app)
             case .ready:
-                MainTabView(app: app)
+                MainTabView(app: app, leaving: leaving)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

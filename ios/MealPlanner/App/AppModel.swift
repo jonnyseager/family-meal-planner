@@ -16,6 +16,8 @@ final class AppModel {
     /// Why the household could not be read last time. Nil once it has been.
     private(set) var loadError: String?
     var isRefreshing: Bool { refreshesRunning > 0 }
+    /// Nil when they are in none, and until it has been read.
+    var householdID: UUID? { household?.id }
     /// The person in the family who is the signed-in adult, if they have said.
     var myMemberID: UUID? { household?.myMemberID }
     /// Goes up at each sign-out, so that work begun before one can tell.
@@ -43,6 +45,7 @@ final class AppModel {
     private var refreshesRunning = 0
     /// Only the newest refresh may change anything.
     private var latestRefresh = 0
+    private var newestRead: Task<Bool, Never>?
     /// The adult has asked to sign out, and the session has not ended yet.
     private var isSigningOutByChoice = false
     /// The leave this session is waiting for.
@@ -89,24 +92,39 @@ final class AppModel {
         }
     }
 
-    /// Asks which household this adult is in. A failure keeps whatever is showing.
-    func refresh() async {
-        guard signedIn == true else { return }
+    /// Asks which household this adult is in. A failure keeps whatever is showing. If another begins
+    /// meanwhile it is waited for too, as its answer is the one that counts.
+    /// - Returns: Whether the household has been read.
+    @discardableResult
+    func refresh() async -> Bool {
+        guard signedIn == true else { return false }
         latestRefresh += 1
         let refresh = latestRefresh
         refreshesRunning += 1
         defer { refreshesRunning -= 1 }
+        var read = Task { await readHousehold(for: refresh) }
+        newestRead = read
+        var isRead = await read.value
+        while let newest = newestRead, newest != read {
+            read = newest
+            isRead = await read.value
+        }
+        return isRead
+    }
+
+    private func readHousehold(for refresh: Int) async -> Bool {
         do {
             let answer = try await households.current()
-            guard refresh == latestRefresh else { return }
+            guard refresh == latestRefresh else { return false }
             household = answer
             isLoaded = true
             loadError = nil
             updatePhase()
+            return true
         } catch is CancellationError {
             // Nothing went wrong.
         } catch {
-            guard refresh == latestRefresh else { return }
+            guard refresh == latestRefresh else { return false }
             let failure = ServiceError.from(error)
             if failure == .notSignedIn {
                 signOut()
@@ -114,6 +132,7 @@ final class AppModel {
                 loadError = failure.message
             }
         }
+        return false
     }
 
     /// An unusable link does nothing.
@@ -162,12 +181,20 @@ final class AppModel {
         updatePhase()
     }
 
-    /// Signs out because the adult asked to, so there is nothing to tell them afterwards.
+    /// Signs out because the adult asked to, so there is nothing to tell them afterwards. It throws only
+    /// if they are still signed in: telling the server can fail long after the session has ended, and by
+    /// then someone may have signed in again.
     func signOutByChoice() async throws {
         let signOutsBefore = signOutCount
         isSigningOutByChoice = true
-        defer { isSigningOutByChoice = false }
-        try await auth.signOut()
+        // Signing out has already done this, and by now it may be about the next session.
+        defer { if signOutCount == signOutsBefore { isSigningOutByChoice = false } }
+        do {
+            try await auth.signOut()
+        } catch {
+            guard signOutCount == signOutsBefore else { return }
+            throw error
+        }
         // The session change has usually been here first. By now someone may have signed in again.
         if signOutCount == signOutsBefore { signOut() }
     }

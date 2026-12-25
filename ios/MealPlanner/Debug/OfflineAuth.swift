@@ -5,7 +5,7 @@ import os
 /// Stands in for the sign-in service, so that UI tests and screenshots never use the network.
 /// Launch a Debug build with `-signedOut` (see `offlineModel`). Every code sends, and none of them works.
 /// Both take a few seconds, as a slow connection would, so that the waiting can be seen.
-/// With `-holdCalls` (see `offlineModel`) each instead waits to be released.
+/// With a `hold` each instead waits to be released, and so does signing out.
 struct OfflineAuth: AuthServicing {
     private struct Session {
         var isSignedIn: Bool
@@ -14,11 +14,14 @@ struct OfflineAuth: AuthServicing {
     }
 
     private let session: OSAllocatedUnfairLock<Session>
-    private var hold: OfflineHold?
+    /// If not, signing out fails as offline.
+    private let canSignOut: Bool
+    private let hold: OfflineHold?
 
-    init(isSignedIn: Bool = false, holdsCalls: Bool = false) {
+    init(isSignedIn: Bool = false, canSignOut: Bool = true, hold: OfflineHold? = nil) {
         session = OSAllocatedUnfairLock(initialState: Session(isSignedIn: isSignedIn))
-        if holdsCalls { hold = OfflineHold() }
+        self.canSignOut = canSignOut
+        self.hold = hold
     }
 
     var sessionChanges: AsyncStream<Bool> {
@@ -37,6 +40,8 @@ struct OfflineAuth: AuthServicing {
         throw ServiceError.emailCodeDoesNotWork
     }
     func signOut() async throws {
+        try await hold?.wait()
+        guard canSignOut else { throw ServiceError.offline }
         session.withLock { session in
             session.isSignedIn = false
             session.followers.forEach { $0.yield(false) }
