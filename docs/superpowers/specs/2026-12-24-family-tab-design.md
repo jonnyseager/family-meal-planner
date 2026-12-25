@@ -23,7 +23,7 @@ After setup the app shows only the word "Ready". A parent needs somewhere to lan
 
 ## The tabs
 
-Week, Shop, Family and Recipes, in that order. A floating bar on an iPhone. On an iPad on its side, a sidebar; held upright, a bar at the top, as there the system lays the sidebar over the page, where it hid two people and their allergies. A button in the bar brings the sidebar out. The app opens on Week. With "Your family was already set up" to say, it opens on Family.
+Week, Shop, Family and Recipes, in that order. A floating bar on an iPhone. On an iPad, a sidebar wherever the app's window is wider than 1024 points, which is any iPad on its side and a 13-inch one held upright. In a narrower window, a bar at the top, as there the system lays the sidebar over the page, where it hid two people and their allergies. A button in the bar brings the sidebar out. The app opens on Week. With "Your family was already set up" to say, it opens on Family.
 
 Until they are built, three of them have a dish, a heading and a line:
 
