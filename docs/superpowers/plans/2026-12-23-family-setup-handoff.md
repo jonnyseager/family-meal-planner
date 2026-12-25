@@ -90,7 +90,9 @@ Signing in, and starting or joining a household, also passed on the iPad both wa
 
 Also watched frame by frame: the plates sliding from step to step, and the same with Reduce Motion on, on an iPhone and an iPad.
 
-**On a real iPhone and iPad.** On 24 December Jonny installed it on an iPhone 15 Pro and an iPad Pro 11-inch, signed in with a code by email, went through setup and saved a family to the test server. Setup itself was tried on both with the offline practice version. In Jonny's words, "it worked perfectly". Not known: which of the points in section 5 were looked at one by one, VoiceOver above all.
+**On a real iPhone and iPad.** On 24 December Jonny installed it on an iPhone 15 Pro and an iPad Pro 11-inch, signed in with a code by email, went through setup and saved a family to the test server. Setup itself was tried on both with the offline practice version. In Jonny's words, "it worked perfectly". Not known: which of the points in section 5 were looked at one by one, apart from VoiceOver.
+
+**VoiceOver on a real iPhone.** On 25 December Jonny tried it on the iPhone 15 Pro, in the practice version. The steps given were about 20 double taps on the switch on the allergy check, then opening Leo, changing an allergy and tapping Done. In Jonny's words, "All worked".
 
 **What the rounds of 24 December put right,** each seen to go wrong first and tested since:
 
@@ -118,9 +120,9 @@ This version uses the test server, never the live one.
 
 **What to look for**
 
-A simulator can't show these, or not fully. The first three matter most. The third was done on 24 December.
+A simulator can't show these, or not fully. The first three matter most. The third was done on 24 December, and the first two on 25 December.
 
-1. **VoiceOver on the allergy check:** double tap the switch. It should go on once, and off again with the next double tap. "Plan my week" should follow it. In the simulator, 5 double taps of 196 did nothing, and why isn't known. Try it 20 times or so, and say if any are missed.
+1. **VoiceOver on the allergy check:** double tap the switch. It should go on once, and off again with the next double tap. "Plan my week" should follow it. In the simulator, 5 double taps of 196 did nothing, and why isn't known. On the real iPhone all worked.
 2. **VoiceOver on a person:** open someone, change an allergy, tap Done. It should be clear whose details they are, and easy to find the way back to the table.
 3. **Signing in and going straight into setup,** once, for real, but with made-up names and not your own family's: what you give can't be changed afterwards yet. Then close the app part way through, open it again, and finish. What you gave should all still be there.
 4. A tap on a plate and on the switch gives a small bump you can feel.
@@ -154,7 +156,7 @@ These come from setup, and the design counts on them. The first two are done, in
 **In the tests**
 
 - `-signedIn setup` and its relatives stand in for the server, so no test touches the real one. `ios/README.md` lists how to use them. They are not in the version people download.
-- XCUITest's own `doubleTap()` can't stand in for a person's, or for VoiceOver's: its second touch goes down in the instant the first lifts. `touchTwice` in `ScreenHelpers.swift` leaves a gap, with parts of XCTest that Apple does not document, so a new Xcode may break it. With a gap, VoiceOver in the simulator takes it as its own, and turned the switch on, off and on again, once each time. A real finger has still not tried it, so it stays first on your list.
+- XCUITest's own `doubleTap()` can't stand in for a person's, or for VoiceOver's: its second touch goes down in the instant the first lifts. `touchTwice` in `ScreenHelpers.swift` leaves a gap, with parts of XCTest that Apple does not document, so a new Xcode may break it. With a gap, VoiceOver in the simulator takes it as its own, and turned the switch on, off and on again, once each time. A real finger tried it on 25 December, and all worked.
 - `SetupFlowTests` is about 1,230 lines and `SetupModelTests` about 1,360. Split them before adding much more.
 - Not covered by a screen test: a family that was saved but could not be read back, and a real touch turned away by the wait in number 19 on time alone. Unit tests cover both.
 - The double tap tests would still pass if a new Xcode dropped the second touch. A test where both touches must count is in Task 5 of the Family tab's plan.
@@ -204,4 +206,4 @@ Kept here because the working notes are deleted once setup is finished. "Number"
 | iOS may still correct spelling just after Done (section 3) | A last word lands on someone just closed, and it is the right person |
 | Setup's last runs waited for the Family tab's seating changes | Setup finished half a day later |
 
-**Small points put off,** beyond those in sections 3 and 7: one test checks going forwards where its name says back; one check for being signed out can never fail; a notice comes back only if iOS says it closed; "Done" closes whoever is open rather than the person whose page it is on, which changes no answer; the switch's row is built from two switches, and a simpler one is possible if VoiceOver misses taps on a real iPhone; why VoiceOver's taps were missed in the simulator is not explained; one line of a test file is too long.
+**Small points put off,** beyond those in sections 3 and 7: one test checks going forwards where its name says back; one check for being signed out can never fail; a notice comes back only if iOS says it closed; "Done" closes whoever is open rather than the person whose page it is on, which changes no answer; the switch's row is built from two switches, and a simpler one was kept in mind in case VoiceOver missed taps on a real iPhone, which it did not; why its taps were missed in the simulator is not explained; one line of a test file is too long.
