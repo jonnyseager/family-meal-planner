@@ -163,3 +163,45 @@ These come from setup, and the design counts on them. The first two are done, in
 ## 8. Still on the test server
 
 The test household "Our family" and its test account are still on `ios-dev`. Setup's tests added nothing to them. The made-up family Jonny saved on 24 December is there too. They are deleted only when asked.
+
+## 9. Every decision made while building, in order
+
+Kept here because the working notes are deleted once setup is finished. "Number" means the table in section 2. The last column is what it costs if the decision was wrong.
+
+| Decision | If wrong |
+|---|---|
+| The list of people uses the app's usual row, which grows with the text size | A small restyle |
+| Test runs stop when the Mac has under 4.5 GB free, not 7 | A run could be cut short |
+| Seating the family was given to a stronger builder than the other tasks, because everything else hangs on it | Nothing |
+| Three small faults in the notices were fixed at once: a notice stays until OK, and answers are never dropped in silence | A few more lines |
+| Differences from the pictures that stand: smaller plates from five people (number 3), outer places move out for a long name before a list is tried, 16 point labels on a card, a button on steps that were not built yet | A small restyle |
+| Small review points were carried into the next task that touched the same files (three times), and those of the last task into one final round | Larger changes to review, or an hour's delay |
+| Smaller plates are tried before a list (number 3) | A small restyle |
+| Four spacings follow the drawings rather than the usual steps | Looks only |
+| "Remove Leo?" is a box in the middle (number 1) | One line |
+| The first sheet can sit 15 points lower (number 7) | Looks only |
+| Plates stay still while a name is typed on an iPad (number 6) | One line |
+| A budget nobody has touched follows the family's size (number 12) | A small change |
+| The lunch hint, as a list, leaves out "Tap a place to clear it." (number 10) | One line |
+| The budget figure may shrink at the largest text size (number 13) | Looks only |
+| Meals together is a list in windows up to 818 points wide (number 9) | Between 794 and 818, a table that would just fit is a list |
+| The dishes above the list at the largest text size (number 14) | Two positions |
+| The switch is drawn about 2 points past the card (section 3) | Looks only |
+| VoiceOver goes back to the top of the step after Done (section 3) | One change of focus |
+| Quick second taps are guarded against, whether or not they were seen to do harm, because it is allergies (number 19) | One thing to take out |
+| "You can change anything later." stays, and no real family uses the app before Plan 5 | One line of words |
+| The way out of setup, and reading again after a failed save, wait for the Family tab | Someone could be stuck in setup until then |
+| No new pictures for two of the five small windows. Section 4 says so instead | None |
+| The first missed tap on the allergy check's switch was not called a fault. When it was seen again, the whole row was made to take the tap (section 4) | About an hour's work |
+| The test that both touches of a double tap count, and the test that a screen really leaves and comes back, wait for the Family tab | After an Xcode update the guard could break and no test would say so |
+| The guard does not cover arriving in setup (section 3) | A tick on the parent's own row, which the check shows |
+| With nine people, the button needing a scroll was the test's fault (number 16) | A parent taps the edge of the button and has to tap again |
+| "This is me" comes back when an age is changed and changed back. Built with the Family tab | A few lines nobody needed |
+| Two missed taps on the simulated iPad were left as they are, once no fault was found (section 3) | Now and then a tap has to be made twice |
+| Scrolling with a trackpad was proved rather than assumed | About an hour |
+| A finger resting on an allergy while another taps Done was fixed (section 4) | None |
+| VoiceOver acting within half a second of a change of screen is not guarded against: nobody is that quick | None expected |
+| iOS may still correct spelling just after Done (section 3) | A last word lands on someone just closed, and it is the right person |
+| Setup's last runs waited for the Family tab's seating changes | Setup finished half a day later |
+
+**Small points put off,** beyond those in sections 3 and 7: one test checks going forwards where its name says back; one check for being signed out can never fail; a notice comes back only if iOS says it closed; "Done" closes whoever is open rather than the person whose page it is on, which changes no answer; the switch's row is built from two switches, and a simpler one is possible if VoiceOver misses taps on a real iPhone; why VoiceOver's taps were missed in the simulator is not explained; one line of a test file is too long.
