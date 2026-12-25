@@ -674,6 +674,47 @@ final class FamilyTests: XCTestCase {
         XCTAssertTrue(app.buttons["Send invite"].isEnabled)
     }
 
+    @MainActor
+    func testComingBackWithNoCode() {
+        comeBackWithNoCode(contentSize: nil, name: "invite-checking")
+    }
+
+    @MainActor
+    func testComingBackWithNoCodeAtTheLargestTextSize() {
+        comeBackWithNoCode(contentSize: largest, name: "invite-checking-ax5")
+    }
+
+    /// Another adult may have made one while the app was away, which making one here would stop.
+    @MainActor
+    private func comeBackWithNoCode(contentSize: String?, name: String) {
+        let app = launch(["-signedIn", "familyme", "-holdCalls"], appearance: .light, contentSize: contentSize)
+        openFamily(in: app)
+        XCTAssertTrue(app.activityIndicators["Loading"].waitForExistence(timeout: 5))
+        releaseCall()
+        assertShows(four, in: app)
+        openInvite(in: app)
+        let make = app.buttons["Make a code"]
+        XCTAssertTrue(make.waitForExistence(timeout: 5))
+        XCTAssertTrue(make.isEnabled)
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        let checking = app.buttons["Checking for a code"]
+        XCTAssertTrue(checking.waitForExistence(timeout: 10), "It does not say that it is checking")
+        XCTAssertFalse(checking.isEnabled)
+        XCTAssertFalse(make.exists)
+        _ = waitUntilStill(checking)
+        assertOnTheSheet(checking, in: app)
+        add(screenshot(named: name))
+        // The people behind the sheet are being read again too, and one release is for one call.
+        for _ in 0..<5 where !make.exists {
+            releaseCall()
+            _ = make.waitForExistence(timeout: 1)
+        }
+        XCTAssertTrue(make.isEnabled)
+        XCTAssertFalse(checking.exists)
+    }
+
     // MARK: Signing out and leaving
 
     @MainActor

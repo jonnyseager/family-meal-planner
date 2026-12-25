@@ -11,8 +11,9 @@ import notify
 /// `-signedIn unread` is in no household, joins with that code, and then can't read it the first
 /// time. `-signedIn longname` has just joined one whose first adult has a long single name.
 /// `-holdCalls` as well holds each sign-in call, sign-out, send of a family and read of its people,
-/// each making of a code, each count of the adults and each leave, until the test posts the Darwin
-/// notification `uk.familymealplanner.offline.release`, or for five minutes. One post lets one go.
+/// each making of a code, each read of it but the first, each count of the adults and each leave, until
+/// the test posts the Darwin notification `uk.familymealplanner.offline.release`, or for five minutes.
+/// One post lets one go.
 ///
 /// For family setup: `-signedIn setup` is in a household with nobody in it, `setupfails` too but
 /// the first send of the family fails as offline, `setupunread` too but the first read after it is
@@ -92,6 +93,7 @@ actor OfflineHouseholds: HouseholdServicing {
     private var household: HouseholdSummary?
     private var people: [MemberSummary]
     private var invite: Invite?
+    private var hasReadInvite = false
     /// How many adults with an account are in the household.
     private var adults: Int
     /// Whether the call that `nolist`, `reconnects`, `unread`, `setupfails`, `setupunread` and
@@ -190,7 +192,12 @@ actor OfflineHouseholds: HouseholdServicing {
         adults = 2
     }
 
-    func currentInvite() async throws -> Invite? { invite }
+    func currentInvite() async throws -> Invite? {
+        // The first is when the sheet opens, and nothing can be done on it until that has answered.
+        if hasReadInvite { try await hold?.wait() }
+        hasReadInvite = true
+        return invite
+    }
     func makeInvite() async throws -> Invite {
         try await hold?.wait()
         try failIfStuck()

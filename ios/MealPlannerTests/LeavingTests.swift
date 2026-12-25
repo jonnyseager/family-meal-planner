@@ -163,6 +163,26 @@ final class LeavingTests {
         #expect(leaving.alert == nil)
     }
 
+    /// Put away while they were being counted, and asked again since. The others may have left in between.
+    @Test func aCountFromBeforeDoesNotAnswerTheNextQuestion() async {
+        let leaving = await leaving()
+        await households.hold()
+        let first = Task { await leaving.askToLeave() }
+        await eventually { await timesAsked(.adultCount) == 1 }
+        leaving.putAway()
+        let second = Task { await leaving.askToLeave() }
+        await eventually { await timesAsked(.adultCount) == 2 }
+        await households.set(adults: 2)
+        await households.releaseFirst()
+        await first.value
+        #expect(leaving.alert == nil)
+        #expect(leaving.step == .counting)
+        await households.set(adults: 1)
+        await households.release()
+        await second.value
+        #expect(leaving.alert == .leave(.onlyAdult))
+    }
+
     // MARK: Leaving
 
     /// Has read the words for leaving, and says yes.
@@ -348,12 +368,57 @@ final class LeavingTests {
         #expect(leaving.alert == .signOut)
     }
 
-    /// A question or a failure left on screen when the session ends.
-    @Test func nothingIsAskedOfTheNextPerson() async {
+    /// The reply to a leave comes long after they are out, and by then something else is being asked: of the
+    /// next person to sign in, or of the same one in their next household.
+    @Test(arguments: [false, true])
+    func aLateLeaveTakesNoLaterQuestionAway(signedOut: Bool) async {
         let leaving = await leaving()
-        await households.fail(.leave, with: ServiceError.offline)
-        await agreeToLeave(leaving).value
-        #expect(leaving.alert != nil)
+        let app = app
+        await leaving.askToLeave()
+        await households.hold()
+        let leave = Task { await leaving.leave() }
+        await eventually { await timesAsked(.leave) == 1 }
+        if signedOut {
+            auth.send(false)
+            await eventually { app.phase == .signedOut }
+            auth.send(true)
+        } else {
+            Task { await app.refresh() }
+            await eventually { await households.heldCurrent == 1 }
+            await households.resolveCurrent(0, with: .success(nil))
+            await eventually { app.phase == .needsHousehold }
+            Task { await app.refresh() }
+        }
+        let index = signedOut ? 0 : 1
+        await eventually { await households.heldCurrent == index + 1 }
+        await households.resolveCurrent(index, with: .success(summary(memberCount: 2)))
+        await eventually { app.phase == .ready }
+        // And they are not held up by it.
+        #expect(leaving.step == nil)
+        leaving.askToSignOut()
+        #expect(leaving.alert == .signOut)
+        await households.stopHolding()
+        await leave.value
+        #expect(leaving.alert == .signOut)
+    }
+
+    /// A question or a failure left on screen when the session ends.
+    @Test(arguments: [
+        .signOut, .signOutFailed(ServiceError.offline.message), .leaveFailed(ServiceError.offline.message),
+    ] as [LeavingModel.Alert])
+    func nothingIsAskedOfTheNextPerson(left: LeavingModel.Alert) async {
+        let leaving = await leaving()
+        switch left {
+        case .signOut:
+            leaving.askToSignOut()
+        case .signOutFailed:
+            auth.onSignOut { throw ServiceError.offline }
+            await agreeToSignOut(leaving).value
+        case .leave, .leaveFailed:
+            await households.fail(.leave, with: ServiceError.offline)
+            await agreeToLeave(leaving).value
+        }
+        #expect(leaving.alert == left)
         auth.send(false)
         await eventually { app.phase == .signedOut }
         #expect(leaving.alert == nil)

@@ -16,14 +16,14 @@ final class InviteModel {
     }
 
     private(set) var state = State.reading
-    var isReading: Bool { readsRunning > 0 }
+    /// The newest read has not answered yet.
+    private(set) var isReading = false
     var isMaking: Bool { making != nil }
 
     private let app: AppModel
     private var making: Task<Void, Never>?
     /// The last time one was made and it failed.
     private var failure: (old: String?, why: String)?
-    private var readsRunning = 0
     /// Only the newest read may change anything, and none that began before a code was made.
     private var latestRead = 0
 
@@ -56,8 +56,8 @@ final class InviteModel {
         if let making { return await making.value }
         latestRead += 1
         let read = latestRead
-        readsRunning += 1
-        defer { readsRunning -= 1 }
+        isReading = true
+        defer { if read == latestRead { isReading = false } }
         do {
             let invite = try await app.households.currentInvite()
             guard read == latestRead else { return }
@@ -75,10 +75,11 @@ final class InviteModel {
         if let making { return await making.value }
         let old: String?
         switch state {
-        case .noCode: old = nil
+        case .noCode where !isReading: old = nil
         case .code(let invite): old = invite.code
-        // Not while there may be one that nobody here has seen.
-        case .reading, .unreadable: return
+        // Not while there may be one that nobody here has seen. Another adult may have made one since it was
+        // last read, so not while it is read again either.
+        case .noCode, .reading, .unreadable: return
         }
         let task = Task { await replace(old) }
         making = task
@@ -89,6 +90,7 @@ final class InviteModel {
         defer { making = nil }
         failure = nil
         latestRead += 1
+        isReading = false
         do {
             state = .code(try await app.households.makeInvite())
         } catch {

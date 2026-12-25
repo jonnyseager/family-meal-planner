@@ -181,6 +181,7 @@ struct AppModelTests {
         await households.resolveCurrent(0, with: fails ? .failure(ServiceError.offline) : .success(summary(memberCount: 3)))
         await settle()
         #expect(app.phase == .signedOut)
+        #expect(app.householdID == nil)
         #expect(app.loadError == nil)
     }
 
@@ -1555,6 +1556,8 @@ actor FakeHouseholds: HouseholdServicing {
         if holding {
             giveUpLater()
             await withCheckedContinuation { heldActions.append($0) }
+            // A real call hears of it sooner.
+            try Task.checkCancellation()
         }
         if let failure = failures.first(where: { $0.call == call }) { throw failure.error }
         if let actionFailure { throw actionFailure }

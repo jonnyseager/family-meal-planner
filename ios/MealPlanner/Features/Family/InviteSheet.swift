@@ -34,9 +34,10 @@ struct InviteSheet: View {
                 .padding(.top, Space.xxl)
             case .noCode:
                 note
+                // It is read again when the app comes back, and by then there may be one.
                 PrimaryButton(
-                    "Make a code", isEnabled: !model.isMaking, progressLabel: model.isMaking ? "Making a code" : nil,
-                    action: make
+                    model.isReading ? checking : "Make a code", isEnabled: !model.isMaking && !model.isReading,
+                    progressLabel: model.isMaking ? "Making a code" : nil, action: make
                 )
                 .padding(.top, Space.xxl)
             case .code(let invite):
@@ -72,12 +73,14 @@ struct InviteSheet: View {
         }
     }
 
+    private let checking = "Checking for a code"
+
     private var reading: some View {
         HStack(spacing: Space.m) {
             ProgressView()
                 .tint(Palette.mute)
                 .accessibilityHidden(true)
-            Text("Checking for a code")
+            Text(checking)
                 .font(.noteText)
                 .foregroundStyle(Palette.mute)
                 .fixedSize(horizontal: false, vertical: true)

@@ -175,6 +175,65 @@ final class InviteModelTests {
         #expect(!model.isReading)
     }
 
+    // MARK: Checking again when there was none
+
+    /// There was none when it was last read, and the app has been away since. It is being read again, and
+    /// has not answered.
+    private func checkingAgain() async -> Task<Void, Never> {
+        await model.open()
+        #expect(model.state == .noCode)
+        await households.hold()
+        let read = Task { await model.read() }
+        await eventually { await timesAsked(.currentInvite) == 2 }
+        return read
+    }
+
+    /// Another adult has made one meanwhile and sent it. Making one here would stop it.
+    @Test func nothingIsMadeWhileItIsReadAgain() async {
+        let read = await checkingAgain()
+        await households.set(invite: new)
+        let tap = Task { await model.make() }
+        await settle()
+        #expect(await timesAsked(.makeInvite) == 0)
+        #expect(model.isReading && !model.isMaking)
+        await households.release()
+        await read.value
+        await tap.value
+        #expect(model.state == .code(new))
+        #expect(model.error == nil)
+        #expect(await timesAsked(.makeInvite) == 0)
+    }
+
+    @Test func nothingIsMadeWhileReadingItAgainFails() async {
+        let read = await checkingAgain()
+        let tap = Task { await model.make() }
+        await settle()
+        await households.fail(.currentInvite, with: ServiceError.offline)
+        await households.release()
+        await read.value
+        await tap.value
+        #expect(model.state == .unreadable(offline))
+        #expect(await timesAsked(.makeInvite) == 0)
+    }
+
+    /// One from before the app was put away can take a minute to fail. It holds nothing up, as its answer
+    /// would not count.
+    @Test func onlyTheNewestReadIsWaitedFor() async {
+        let first = await checkingAgain()
+        let second = Task { await model.read() }
+        await eventually { await timesAsked(.currentInvite) == 3 }
+        await households.releaseLast()
+        await second.value
+        #expect(model.state == .noCode)
+        #expect(!model.isReading)
+        let make = Task { await model.make() }
+        await eventually { await timesAsked(.makeInvite) == 1 }
+        await households.release()
+        await first.value
+        await make.value
+        #expect(model.state == .code(old))
+    }
+
     // MARK: Making one
 
     @Test func makingANewOneReplacesIt() async {
@@ -218,8 +277,10 @@ final class InviteModelTests {
         #expect(await timesAsked(.makeInvite) == 1)
     }
 
-    /// A read that was out already may answer with the code that has just been stopped.
-    @Test func aReadFromBeforeDoesNotBringTheOldOneBack() async {
+    /// A read that was out already answers after the new code has come: with the old one, which has just
+    /// been stopped, or with a failure.
+    @Test(arguments: [false, true])
+    func aReadFromBeforeDoesNotReplaceTheNewOne(fails: Bool) async {
         await households.set(invite: old)
         await model.open()
         await households.hold()
@@ -227,12 +288,18 @@ final class InviteModelTests {
         await eventually { await timesAsked(.currentInvite) == 2 }
         let make = Task { await model.make() }
         await eventually { await timesAsked(.makeInvite) == 1 }
-        await households.set(invite: old)
-        await households.releaseFirst()
-        await read.value
-        await households.release()
+        // The new code, and not the read, which has waited longer.
+        await households.releaseLast()
         await make.value
         #expect(model.state == .code(new))
+        #expect(!model.isReading)
+
+        await households.set(invite: old)
+        if fails { await households.fail(.currentInvite, with: ServiceError.offline) }
+        await households.release()
+        await read.value
+        #expect(model.state == .code(new))
+        #expect(!model.isReading)
     }
 
     // MARK: When making one fails
