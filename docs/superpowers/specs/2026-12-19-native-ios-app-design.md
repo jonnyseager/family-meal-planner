@@ -32,7 +32,7 @@ Decisions made in conversation (19 Dec 2026):
 
 ## 3. Non-goals (v1)
 
-- Android. It's next, but the backend must not block it (see 5.2).
+- Android. It's next, but the backend must not block it (see 5.2). Jonny confirmed on 24 Dec that it is wanted, to follow once the iPhone app is built.
 - Payments and subscriptions. They're deferred, and pricing is still an open question in the PRD.
 - Ordering straight into supermarket baskets, nutrition targets, pantry inventory, and splitting one shop across several supermarkets (same as the PRD).
 - The AI setup chat (decided 19 Dec). Onboarding is tap-through only, and the AI comes later with its own privacy review.
@@ -175,4 +175,5 @@ Resolved 19 Dec: photos (AI-generated, sister approves), AI setup chat (not in v
 Still open, needed before the first external TestFlight build (not blocking the start):
 1. App name. The shortlist was "Sorted for Tea" and "Feedfolk".
 2. Legal owner and data controller: Jonny alone, Jonny and his sister, or a company.
+   This also sets how Android launches: a personal Google Play account opened now must run a closed test with at least 12 people for 14 days in a row before release ([Google's rule](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en), read 24 Dec 2026). Google's page puts that on personal accounts, not company ones.
 3. A domain for the privacy policy page and the login-code emails.
