@@ -96,6 +96,9 @@ struct SetupRoom: Equatable {
     var safeArea: EdgeInsets
     /// How far in the buttons of the window itself come at its top left. Only an iPad's can have them.
     var windowButtons: CGFloat = 0
+    /// The Family tab, which shows the same table. Its card is always under the table, and there is no
+    /// "Add a person" under the dish.
+    var isFamilyTab = false
 
     /// The whole window.
     var screen: CGSize {
@@ -105,7 +108,10 @@ struct SetupRoom: Equatable {
         )
     }
 
-    var shape: SetupLayout.Shape { SetupLayout.shape(for: screen) }
+    var shape: SetupLayout.Shape {
+        let shape = SetupLayout.shape(for: screen)
+        return isFamilyTab && shape == .cardBeside ? .cardUnder : shape
+    }
     var isCard: Bool { shape != .sheet }
 
     var tableWidth: CGFloat {
@@ -149,8 +155,11 @@ struct SetupRoom: Equatable {
     /// How the pictures spread everyone out on a step.
     func spread(for count: Int, on step: SetupStep) -> Spread {
         // Only the family step has "Add a person" under the dish.
-        if isCard { return Spread(reach: 0.28, rows: [0.3, 0.62], middle: step == .family ? [0.52, 0.84] : [0.44]) }
+        let canAdd = step == .family && !isFamilyTab
+        if isCard { return Spread(reach: 0.28, rows: [0.3, 0.62], middle: canAdd ? [0.52, 0.84] : [0.44]) }
         if Seating.isCrowd(count) { return Spread(reach: 0.332, rows: [], middle: []) }
+        // With nothing under it the dish is between the two rows, and they have the height to themselves.
+        if isFamilyTab { return Spread(reach: 0.317, rows: [0.28, 0.48], middle: [0.345]) }
         return switch step {
         case .lunch: Spread(reach: 0.297, rows: [0.27, 0.63], middle: [0.44])
         case .budget: Spread(reach: 0.341, rows: [0.41, 0.59], middle: [0.53])
@@ -171,10 +180,10 @@ struct SetupRoom: Equatable {
 }
 
 extension SetupRoom {
-    init(_ space: GeometryProxy) {
+    init(_ space: GeometryProxy, isFamilyTab: Bool = false) {
         self.init(
             inside: space.size, safeArea: space.safeAreaInsets,
-            windowButtons: space.containerCornerInsets.topLeading.width
+            windowButtons: space.containerCornerInsets.topLeading.width, isFamilyTab: isFamilyTab
         )
     }
 }

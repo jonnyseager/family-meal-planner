@@ -777,6 +777,35 @@ struct AppModelTests {
         }
     }
 
+    /// What was sent is what the tabs then show.
+    @Test(arguments: ["setup", "setupunread"])
+    func theOfflineHouseholdKeepsTheFamilyItIsSent(scenario: String) async throws {
+        let households = OfflineHouseholds(scenario: scenario)
+        let people = [
+            DraftPerson(name: "Leo ", age: .y, allergies: [.soy, .nuts]),
+            DraftPerson(name: "Sam", vegetarian: true, isMe: true),
+        ]
+        try await households.finishSetup(SetupDraft(people: people))
+        // The first read of `setupunread` is spent here.
+        _ = try? await households.current()
+
+        let saved = try await households.members()
+        #expect(saved.map(\.id) == people.map(\.id))
+        #expect(saved.map(\.name) == ["Leo", "Sam"])
+        #expect(saved.map(\.age) == [.y, .a])
+        #expect(saved.map(\.position) == [0, 1])
+        #expect(saved.map(\.allergies) == [[.nuts, .soy], []])
+        #expect(saved.map(\.isVegetarian) == [false, true])
+        #expect(try await households.current()?.myMemberID == people[1].id)
+    }
+
+    @Test func theOfflineHouseholdLinksNobodyUnlessOneIsMe() async throws {
+        let households = OfflineHouseholds(scenario: "setup")
+        try await households.finishSetup(SetupDraft(people: [DraftPerson(name: "Sam")]))
+        #expect(try await households.members().count == 1)
+        #expect(try #require(try await households.current()).myMemberID == nil)
+    }
+
     /// The households the Family page is tested with.
     @Test func theOfflineFamilies() async throws {
         func people(_ scenario: String) async throws -> [MemberSummary] {

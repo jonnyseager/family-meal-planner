@@ -270,7 +270,7 @@ extension XCTestCase {
     /// Drags within the half of the screen that is clear of a keyboard, or higher still where one
     /// covers more than that, as it does on an iPad on its side.
     @MainActor
-    private func drag(_ app: XCUIApplication, up: Bool, distance: CGFloat = .infinity) {
+    fileprivate func drag(_ app: XCUIApplication, up: Bool, distance: CGFloat = .infinity) {
         let scroll = app.scrollViews.firstMatch
         var low = 0.5
         if let top = keyboardTop(in: app) {
@@ -280,12 +280,64 @@ extension XCTestCase {
         }
         var high = min(0.15, low / 3)
         high = max(high, low - distance / scroll.frame.height)
-        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? low : high)).press(
+        // It goes on behind an iPad's sidebar, where a drag scrolls nothing.
+        let page = CGVector(dx: max(0, pageLeft(in: app) - scroll.frame.minX), dy: 0)
+        func spot(_ height: Double) -> XCUICoordinate {
+            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: height)).withOffset(page)
+        }
+        spot(up ? low : high).press(
             forDuration: 0.05,
-            thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? high : low)),
+            thenDragTo: spot(up ? high : low),
             withVelocity: .slow,
             thenHoldForDuration: 0.3
         )
+    }
+}
+
+/// The app's tabs.
+extension XCTestCase {
+    /// Once a family is set up the app opens on Week.
+    @MainActor
+    func waitForWeek(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(
+            app.staticTexts["Your family is set up"].waitForExistence(timeout: 10), "Week did not come up",
+            file: file, line: line
+        )
+    }
+
+    /// In the bar at the bottom of an iPhone, or in the sidebar or the bar at the top of an iPad.
+    @MainActor
+    func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        let inBar = app.tabBars.buttons[name]
+        if inBar.exists { return inBar }
+        let inSidebar = app.cells[name]
+        return inSidebar.exists ? inSidebar : app.buttons[name].firstMatch
+    }
+
+    @MainActor
+    func openFamily(in app: XCUIApplication) {
+        waitForWeek(in: app)
+        tab("Family", in: app).tap()
+        XCTAssertTrue(app.scrollViews.staticTexts["Family"].waitForExistence(timeout: 5))
+    }
+
+    /// Where a tab's page starts: the edge of the screen, or of an iPad's sidebar.
+    @MainActor
+    func pageLeft(in app: XCUIApplication) -> CGFloat {
+        guard app.cells["Week"].exists else { return app.frame.minX }
+        return app.collectionViews.firstMatch.frame.maxX
+    }
+
+    /// Drags to the end of the page, where the whole element is above the tab bar and not behind it.
+    @MainActor
+    func assertScrollsClearOfTabBar(
+        _ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let bar = app.tabBars.firstMatch
+        let bottom = bar.exists ? bar.frame.minY : app.frame.maxY
+        for _ in 0..<12 where element.frame.maxY > bottom { drag(app, up: true) }
+        XCTAssertLessThanOrEqual(waitUntilStill(element).maxY, bottom, "It stays behind the bar", file: file, line: line)
+        XCTAssertGreaterThan(element.frame.minY, 0, file: file, line: line)
     }
 }
 

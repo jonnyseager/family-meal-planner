@@ -142,7 +142,7 @@ final class HouseholdTests: XCTestCase {
 
         reveal(notListed, in: app)
         notListed.tap()
-        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 5))
+        waitForWeek(in: app)
 
         // In a household now, so a link has nothing to do.
         XCUIDevice.shared.system.open(link)
@@ -151,7 +151,7 @@ final class HouseholdTests: XCTestCase {
         add(screenshot(named: "\(name)-already-01"))
         alert.buttons["OK"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Ready"].exists)
+        waitForWeek(in: app)
     }
 
     @MainActor
@@ -260,7 +260,7 @@ final class HouseholdTests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 10))
         reveal(notListed, in: app)
         notListed.tap()
-        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 5))
+        waitForWeek(in: app)
     }
 
     /// Opened offline, then back on line for an adult who is in no household.

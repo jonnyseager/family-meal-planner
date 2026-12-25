@@ -49,7 +49,7 @@ final class SetupNoticeTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        waitForWeek(in: app)
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "It was said again")
     }
 
@@ -67,11 +67,14 @@ final class SetupNoticeTests: XCTestCase {
         let notice = app.alerts["Your family was already set up"]
         XCTAssertTrue(notice.waitForExistence(timeout: 10))
         XCTAssertTrue(notice.staticTexts[alreadySetUp].exists)
-        XCTAssertTrue(app.staticTexts["Ready"].exists)
+        // Over the page that has the allergies it asks them to check.
+        let sam = app.staticTexts["Sam, teen or adult, no allergies"]
+        XCTAssertTrue(sam.waitForExistence(timeout: 10), "It is not over the Family tab")
         add(screenshot(named: "notice-after-plan-my-week"))
         notice.buttons["OK"].tap()
         XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Ready"].isHittable)
+        XCTAssertTrue(sam.isHittable)
+        add(screenshot(named: "notice-after-plan-my-week-read"))
     }
 
     /// A link opened over the notice has its own alert, and the notice comes back after it.

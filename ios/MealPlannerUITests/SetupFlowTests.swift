@@ -437,9 +437,9 @@ final class SetupFlowTests: XCTestCase {
 
         reveal(plan, in: app)
         plan.tap()
-        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        waitForWeek(in: app)
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "There was a notice")
-        add(screenshot(named: "setup-16-ready"))
+        add(screenshot(named: "setup-16-week"))
     }
 
     @MainActor
@@ -487,7 +487,7 @@ final class SetupFlowTests: XCTestCase {
 
         reveal(plan, in: app)
         plan.tap()
-        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        waitForWeek(in: app)
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "There was a notice")
     }
 
@@ -509,7 +509,7 @@ final class SetupFlowTests: XCTestCase {
         bringOnScreen(plan, in: app)
         add(screenshot(named: "check-failed-ax5-end"))
         plan.tap()
-        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        waitForWeek(in: app)
     }
 
     /// The family is on the server, but the app could not read it back. It must not be sent again,
@@ -540,7 +540,7 @@ final class SetupFlowTests: XCTestCase {
 
         reveal(plan, in: app)
         plan.tap()
-        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        waitForWeek(in: app)
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "There was a notice")
         XCTAssertEqual(familySends(), 1, "It was sent again")
     }
@@ -821,7 +821,7 @@ final class SetupFlowTests: XCTestCase {
         plan.tap()
         XCTAssertTrue(saving.waitForExistence(timeout: 10))
         releaseCall()
-        XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 10))
+        waitForWeek(in: app)
         XCTAssertEqual(familySends(), 2)
     }
 

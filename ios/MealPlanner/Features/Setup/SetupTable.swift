@@ -152,10 +152,7 @@ struct SetupTable: View {
         case .cardBeside:
             room.dishesBesideCard.map { lay($0.dish, $0.diameter, .at($0.centre)) }
         case .cardUnder:
-            [
-                lay(.bolognese, 260, .at(CGPoint(x: 140, y: 150))),
-                lay(.sandwich, 190, .at(CGPoint(x: -130, y: 170))),
-            ]
+            SetupRoom.dishesAboveCard.map { lay($0.dish, $0.diameter, .at($0.centre)) }
         }
     }
 
@@ -356,6 +353,12 @@ extension SetupRoom {
         ]
     }
 
+    /// What is above a card when everyone is in a list on it.
+    static let dishesAboveCard: [(dish: Dish, diameter: CGFloat, centre: CGPoint)] = [
+        (.bolognese, 260, CGPoint(x: 140, y: 150)),
+        (.sandwich, 190, CGPoint(x: -130, y: 170)),
+    ]
+
     /// Whether every meal is on the table as a whole, with none of it off an edge or under a card, and
     /// no name on the plate below it. A name is inside the width it has, and a tick inside its ring's.
     func hasRoomForMeals(nameHeight: CGFloat) -> Bool {
@@ -376,12 +379,17 @@ extension SetupRoom {
     var lettering: SetupPlace.Lettering { placeSizes(for: 1, on: .family)[0].lettering }
 }
 
-/// What VoiceOver reads first, highest first. The words and buttons on the sheet or card come last,
-/// at 0. Left to itself it reads across a table and the card beside it, and comes to "Add a person"
-/// before the fourth of four people.
+/// What VoiceOver reads first, highest first, in setup and on the Family tab. The words and buttons on
+/// the sheet or card come last, at 0. Left to itself it reads across a table and the card beside it, and
+/// comes to "Add a person" before the fourth of four people.
 enum ReadingOrder {
+    static let title = 4.0
     static let barOnCloth = 3.0
+    static let menu = 3.0
+    static let note = 2.5
     static let table = 2.0
+    /// In family order.
+    static func place(_ index: Int) -> Double { table - Double(index) / 100 }
     static let addPerson = 1.0
 }
 

@@ -10,14 +10,15 @@ import notify
 /// first time. `-signedIn reconnects` can't read the household the first time, and then has none.
 /// `-signedIn unread` is in no household, joins with that code, and then can't read it the first
 /// time. `-signedIn longname` has just joined one whose first adult has a long single name.
-/// `-holdCalls` as well holds each sign-in call, and each send of a family, until the test posts
-/// the Darwin notification `uk.familymealplanner.offline.release`, or for five minutes.
+/// `-holdCalls` as well holds each sign-in call, each send of a family and each read of its people,
+/// until the test posts the Darwin notification `uk.familymealplanner.offline.release`, or for five
+/// minutes.
 ///
 /// For family setup: `-signedIn setup` is in a household with nobody in it, `setupfails` too but
 /// the first send of the family fails as offline, `setupunread` too but the first read after it is
 /// saved does, and `setupexists` too but the send finds that there is a family already. The state
 /// of the Darwin notification `uk.familymealplanner.offline.sends` is how many times a family has
-/// been sent.
+/// been sent. The people are then the ones that were sent.
 ///
 /// For the Family page: `-signedIn family` is in a household of Sam, Alex (vegetarian), Leo (4 to 6,
 /// nuts) and Mia (toddler, dairy), and has not said who they are. `familyme` is Sam there, the only
@@ -52,7 +53,7 @@ func offlineModel(arguments: [String]) -> AppModel? {
         households: OfflineHouseholds(scenario: scenario, holdsCalls: arguments.contains("-holdCalls")),
         defaults: defaults
     )
-    // Or an adult already in a household is taken straight to Ready.
+    // Or an adult already in a household is taken straight to the tabs.
     if ["crowd", "nolist", "longname"].contains(scenario) { app.joinedThisSession = true }
     return app
 }
@@ -86,7 +87,7 @@ private func offlineDraft(_ name: String) -> SetupDraft? {
 actor OfflineHouseholds: HouseholdServicing {
     private let scenario: String?
     private var household: HouseholdSummary?
-    private let people: [MemberSummary]
+    private var people: [MemberSummary]
     private var invite: Invite?
     /// How many adults with an account are in the household.
     private var adults: Int
@@ -149,11 +150,15 @@ actor OfflineHouseholds: HouseholdServicing {
         default:
             people = [DraftPerson(name: "Sam"), DraftPerson(name: "Alex"), DraftPerson(name: "Mia", age: .c)]
         }
-        return people.enumerated().map { index, person in
+        return members(people, notRead: scenario == "familynew" ? "Leo" : nil)
+    }
+
+    /// As they are once saved. The allergies of whoever is `notRead` are not known.
+    private static func members(_ people: [DraftPerson], notRead: String? = nil) -> [MemberSummary] {
+        people.enumerated().map { index, person in
             MemberSummary(
-                id: person.id, name: person.name, age: person.age, position: index,
-                allergies: scenario == "familynew" && person.name == "Leo"
-                    ? nil : Allergen.allCases.filter(person.allergies.contains),
+                id: person.id, name: person.trimmedName, age: person.age, position: index,
+                allergies: person.name == notRead ? nil : Allergen.allCases.filter(person.allergies.contains),
                 isVegetarian: person.vegetarian
             )
         }
@@ -199,9 +204,12 @@ actor OfflineHouseholds: HouseholdServicing {
             household = summary(memberCount: people.count)
             throw ServiceError.alreadySetUp
         }
-        household = summary(memberCount: draft.people.count, myMemberID: draft.meIndex.map { _ in UUID() })
+        // As sent, so that the tabs show what was answered.
+        people = Self.members(draft.people)
+        household = summary(memberCount: people.count, myMemberID: draft.meIndex.map { people[$0].id })
     }
     func members() async throws -> [MemberSummary] {
+        try await hold?.wait()
         try failFirst(for: "nolist")
         try failFirst(for: "familyfails")
         return people

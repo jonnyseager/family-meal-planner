@@ -26,11 +26,11 @@ struct SetupPlace: View {
     enum Lettering: CaseIterable {
         case usual, large
 
-        fileprivate var nameFont: Font {
+        var nameFont: Font {
             .custom("Rubik", size: self == .large ? 24 : 18, relativeTo: .title).weight(.semibold)
         }
 
-        fileprivate var tagFont: Font {
+        var tagFont: Font {
             self == .large ? .wideCaptionText : .captionText
         }
     }
@@ -75,22 +75,16 @@ struct SetupPlace: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            PlateDisc(name: person.name, index: index, diameter: size.plate, isEmpty: isOut ?? false)
-            Text(isBeingNamed && person.trimmedName.isEmpty ? " " : Self.name(of: person))
-                .font(size.lettering.nameFont)
-                .foregroundStyle(Palette.ink)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                // 15 below the coloured circle.
-                .padding(.top, 15 - PlateDisc.ring)
+        NamedPlate(
+            PlateDisc(name: person.name, index: index, diameter: size.plate, isEmpty: isOut ?? false),
+            name: isBeingNamed && person.trimmedName.isEmpty ? " " : Self.name(of: person), lettering: size.lettering
+        ) {
             if let tag = isOut == nil ? tag : Tag(text: "Out") {
                 TagLabel(tag: tag, font: size.lettering.tagFont)
                     .padding(.top, 5)
                     .opacity(isOut == false ? 0 : 1)
             }
         }
-        .frame(maxWidth: .infinity)
     }
 
     /// As wide as the widest thing in any of these places that has to stay on one line: a word of a
@@ -116,8 +110,39 @@ struct SetupPlace: View {
     }
 }
 
-/// On its own white, as red straight on the cloth is not a checked pair.
-private struct TagLabel: View {
+/// Someone's plate with their name under it, on any table, and under that whatever else is said of them.
+struct NamedPlate<Below: View>: View {
+    private let plate: PlateDisc
+    private let name: String
+    private let lettering: SetupPlace.Lettering
+    private let below: Below
+
+    init(_ plate: PlateDisc, name: String, lettering: SetupPlace.Lettering, @ViewBuilder below: () -> Below) {
+        self.plate = plate
+        self.name = name
+        self.lettering = lettering
+        self.below = below()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            plate
+            Text(name)
+                .font(lettering.nameFont)
+                .foregroundStyle(Palette.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                // 15 below the coloured circle.
+                .padding(.top, 15 - PlateDisc.ring)
+            below
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// On its own white, as red straight on the cloth is not a checked pair. Setup's are always on one
+/// line. The Family tab's go on as many as they need.
+struct TagLabel: View {
     let tag: SetupPlace.Tag
     let font: Font
 
@@ -125,6 +150,7 @@ private struct TagLabel: View {
         HStack(spacing: Space.xs) {
             if tag.isAllergy { Image(systemName: "exclamationmark.triangle.fill") }
             Text(tag.text)
+                .multilineTextAlignment(.center)
         }
         .font(font)
         .foregroundStyle(tag.isAllergy ? Palette.danger : Palette.ink)

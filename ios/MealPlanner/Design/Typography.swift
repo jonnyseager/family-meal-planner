@@ -10,6 +10,8 @@ extension Font {
     static let setupTitleRubik = Font.custom("Rubik", size: 30, relativeTo: .largeTitle).weight(.semibold)
     /// A question in family setup.
     static let questionRubik = Font.custom("Rubik", size: 27, relativeTo: .title).weight(.semibold)
+    /// What a screen with nothing on it yet has to say.
+    static let headingRubik = Font.custom("Rubik", size: 22, relativeTo: .title2).weight(.semibold)
     static let titleRubik = Font.custom("Rubik", size: 19, relativeTo: .title3).weight(.medium)
     static let headlineRubik = Font.custom("Rubik", size: 15, relativeTo: .subheadline).weight(.medium)
     static let figure = Font.custom("Rubik", size: 17, relativeTo: .headline).weight(.semibold)
@@ -19,6 +21,8 @@ extension Font {
 
     /// 17 regular.
     static let bodyText = Font.system(.body)
+    /// 15 regular.
+    static let noteText = Font.system(.subheadline)
     /// 13 medium. The callout style is 16, so it is scaled down.
     static let calloutText = Font.system(.callout, weight: .medium).scaled(by: 13.0 / 16.0)
     /// 12 semibold.

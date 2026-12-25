@@ -3,6 +3,7 @@ import SwiftUI
 /// The one main action on a screen. Outlined, the other choice beside it.
 struct PrimaryButton: View {
     private let title: String
+    private let systemImage: String?
     private let isOutlined: Bool
     private let isEnabled: Bool
     private let progressLabel: String?
@@ -11,12 +12,14 @@ struct PrimaryButton: View {
     /// `progressLabel` is set while the action is being waited for, and is what VoiceOver then says.
     init(
         _ title: String,
+        systemImage: String? = nil,
         isOutlined: Bool = false,
         isEnabled: Bool = true,
         progressLabel: String? = nil,
         action: @escaping () -> Void
     ) {
         self.title = title
+        self.systemImage = systemImage
         self.isOutlined = isOutlined
         self.isEnabled = isEnabled
         self.progressLabel = progressLabel
@@ -25,23 +28,26 @@ struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.bodyText.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Space.l)
-                .padding(.vertical, Space.m)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .showingProgress(progressLabel != nil)
-                .foregroundStyle(isEnabled ? (isOutlined ? Palette.brand : Palette.onBrand) : Palette.mute)
-                .background(fill, in: .rect(cornerRadius: Radius.card))
-                .overlay {
-                    if isOutlined {
-                        RoundedRectangle(cornerRadius: Radius.card)
-                            .strokeBorder(isEnabled ? Palette.brand : Palette.track, lineWidth: 1.5)
-                    }
+            HStack(spacing: Space.s) {
+                if let systemImage { Image(systemName: systemImage) }
+                Text(title)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.bodyText.weight(.semibold))
+            .padding(.horizontal, Space.l)
+            .padding(.vertical, Space.m)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .showingProgress(progressLabel != nil)
+            .foregroundStyle(isEnabled ? (isOutlined ? Palette.brand : Palette.onBrand) : Palette.mute)
+            .background(fill, in: .rect(cornerRadius: Radius.card))
+            .overlay {
+                if isOutlined {
+                    RoundedRectangle(cornerRadius: Radius.card)
+                        .strokeBorder(isEnabled ? Palette.brand : Palette.track, lineWidth: 1.5)
                 }
-                .contentShape(.rect(cornerRadius: Radius.card))
+            }
+            .contentShape(.rect(cornerRadius: Radius.card))
         }
         .buttonStyle(PressStyle())
         .disabled(!isEnabled)
@@ -81,6 +87,7 @@ struct PressStyle: ButtonStyle {
         PrimaryButton("Plan my week", isEnabled: false) {}
         PrimaryButton("Join with a code", isOutlined: true) {}
         PrimaryButton("Join with a code", isOutlined: true, isEnabled: false) {}
+        PrimaryButton("Invite another adult", systemImage: "person.badge.plus", isOutlined: true) {}
     }
 }
 #endif

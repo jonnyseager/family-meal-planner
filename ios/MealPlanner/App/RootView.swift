@@ -32,6 +32,8 @@ struct RootView: View {
             }
             phaseScreen
         }
+        // The tabs have a table of their own, so they fade in over this one, and out again.
+        .animation(.easeInOut(duration: 0.3), value: app.phase == .ready)
         .background(Palette.background)
         .environment(table)
         .alert("You're already in a household.", isPresented: Binding(
@@ -98,16 +100,9 @@ struct RootView: View {
             case .pickMe:
                 WhichIsYouView(app: app)
             case .ready:
-                placeholder("Ready")
+                MainTabView(app: app)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    /// Stands in until the screen is built.
-    private func placeholder(_ title: String) -> some View {
-        Text(title)
-            .font(.bodyText)
-            .foregroundStyle(Palette.ink)
     }
 }
