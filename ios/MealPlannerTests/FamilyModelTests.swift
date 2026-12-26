@@ -241,6 +241,83 @@ final class FamilyModelTests {
         #expect(model.state == .failed("Something went wrong. Try again."))
     }
 
+    // MARK: Gone while a read is out
+
+    enum WayOff: CaseIterable { case leave, signOut }
+    /// They are read one after the other.
+    enum Out: CaseIterable { case people, household }
+
+    private func goAway(_ way: WayOff) async throws {
+        switch way {
+        case .leave:
+            let leave = Task { try await app.leaveHousehold() }
+            await eventually { await households.calls.last == .leave }
+            await households.set(household: nil)
+            await households.releaseLast()
+            try await leave.value
+            #expect(app.phase == .needsHousehold)
+        case .signOut:
+            try await app.signOutByChoice()
+            #expect(app.phase == .signedOut)
+        }
+    }
+
+    /// The answer comes when there is no page to show it on. It does not bring the household back, and no
+    /// other read follows it.
+    @Test(arguments: WayOff.allCases, Out.allCases)
+    func anAnswerAfterTheyHaveGoneChangesNothing(way: WayOff, out: Out) async throws {
+        let model = await model([sam, leo], me: sam)
+        await households.hold()
+        let read = Task { await model.load() }
+        await eventually { await timesRead() == 1 }
+        let held = await households.heldCurrent
+        if out == .household {
+            await households.release()
+            await eventually { await households.heldCurrent == held + 1 }
+        }
+        try await goAway(way)
+        let phase = app.phase
+
+        // From before they went.
+        if out == .household { await households.resolveCurrent(held, with: .success(ours(me: sam))) }
+        await households.stopHolding()
+        await read.value
+        #expect(app.phase == phase)
+        #expect(app.householdID == nil)
+        #expect(!model.isReading)
+        #expect(await timesRead() == 1)
+    }
+
+    /// Nor are they shown to whoever is here next: the same adult in another household, or another adult.
+    @Test(arguments: WayOff.allCases)
+    func nobodyTheyLeftIsShownInTheNextHousehold(way: WayOff) async throws {
+        let ivy = member("Ivy")
+        let model = await model([sam, leo], me: sam)
+        await households.hold()
+        let read = Task { await model.load() }
+        await eventually { await timesRead() == 1 }
+        try await goAway(way)
+
+        let theirs = summary(memberCount: 1, myMemberID: ivy.id)
+        await households.set(household: theirs)
+        let held = await households.heldCurrent
+        if way == .signOut { auth.send(true) } else { Task { await app.refresh() } }
+        await eventually { await households.heldCurrent == held + 1 }
+        await households.resolveCurrent(held, with: .success(theirs))
+        await eventually { app.phase == .ready }
+
+        // The people they left.
+        await households.release()
+        await eventually { await households.heldCurrent == held + 2 }
+        #expect(model.state == .loading)
+        await households.set(members: [ivy])
+        await households.stopHolding()
+        await read.value
+        #expect(model.state == .loaded([ivy]))
+        #expect(model.isMe(ivy))
+        #expect(app.phase == .ready)
+    }
+
     // MARK: The note
 
     @Test func anAllergyThisVersionDoesNotKnowIsSaid() async {

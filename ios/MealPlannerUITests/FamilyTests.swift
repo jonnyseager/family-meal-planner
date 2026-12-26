@@ -207,6 +207,19 @@ final class FamilyTests: XCTestCase {
         XCTAssertFalse(heading.exists)
     }
 
+    /// Each time its tab is opened, which shows once the first read has failed.
+    @MainActor
+    func testTheyAreReadAgainWhenTheTabIsOpenedAgain() {
+        let app = open("familyfails")
+        let heading = app.staticTexts["We couldn't read your family"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        tab("Week", in: app).tap()
+        waitForWeek(in: app)
+        tab("Family", in: app).tap()
+        assertShows(four, in: app)
+        XCTAssertFalse(heading.exists)
+    }
+
     // MARK: Large families, long names and large text
 
     /// Two with three allergies or more, one of them with all seven.
@@ -397,7 +410,8 @@ final class FamilyTests: XCTestCase {
     func testTheTitlesAreClearOfTheWindowsButtons() throws {
         let app = try openOnItsSide()
         for width in [660, 400] as [CGFloat] {
-            resizeWindow(of: app, to: CGSize(width: width, height: 760))
+            let window = resizeWindow(of: app, to: CGSize(width: width, height: 760))
+            XCTAssertEqual(window.width, width, accuracy: 20)
             let buttons = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons
                 .matching(NSPredicate(format: "identifier BEGINSWITH %@", "window-controls")).firstMatch.frame
             XCTAssertGreaterThan(buttons.width, 0)
@@ -465,7 +479,7 @@ final class FamilyTests: XCTestCase {
         sheet(in: app).staticTexts["Invite another adult"]
     }
 
-    /// Drags the invite sheet down by its top edge until it has gone. By its words it might only scroll.
+    /// Drags the sheet down by its top edge until it has gone. By its words it might only scroll.
     /// On an iPad it is a card in the middle, which a tap beside it closes.
     @MainActor
     private func closeSheet(in app: XCUIApplication) {
@@ -652,6 +666,38 @@ final class FamilyTests: XCTestCase {
         XCTAssertTrue(app.buttons["Send invite"].isEnabled)
         assertOnTheSheet(make, in: app)
         XCTAssertTrue(make.isEnabled)
+    }
+
+    /// There may well be a code, which making one would stop.
+    @MainActor
+    func testAnInviteThatCannotBeRead() {
+        inviteCannotBeRead(contentSize: nil, name: "invite-unread")
+    }
+
+    @MainActor
+    func testAnInviteThatCannotBeReadAtTheLargestTextSize() {
+        inviteCannotBeRead(contentSize: largest, name: "invite-unread-ax5")
+    }
+
+    @MainActor
+    private func inviteCannotBeRead(contentSize: String?, name: String) {
+        let app = open("familycodefails", contentSize: contentSize)
+        openInvite(in: app)
+        let (why, again) = (app.staticTexts[offline].firstMatch, app.buttons["Try again"])
+        XCTAssertTrue(why.waitForExistence(timeout: 5), "It does not say why")
+        _ = waitUntilStill(sheetTitle(in: app))
+        assertOnTheSheet(why, in: app)
+        assertOnTheSheet(again, in: app)
+        XCTAssertGreaterThanOrEqual(again.frame.height, 44)
+        add(screenshot(named: name))
+        for button in ["Make a code", "Make a new code", "Send invite", "Copy code"] {
+            XCTAssertFalse(app.buttons[button].exists, "It offers \"\(button)\"")
+        }
+
+        again.tap()
+        XCTAssertTrue(app.staticTexts["K7M2PQ"].waitForExistence(timeout: 5), "It was not tried again")
+        XCTAssertFalse(why.exists)
+        XCTAssertFalse(app.buttons["Make a code"].exists)
     }
 
     /// While it is being made, the code that is about to stop can't be sent.
@@ -939,6 +985,47 @@ final class FamilyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[four[0]].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Which of these is you?"].exists)
         XCTAssertFalse(choose.exists)
+    }
+
+    @MainActor
+    func testChoosingWhichIsYouThatFails() {
+        choosingFails(contentSize: nil, name: "choose-failed")
+    }
+
+    @MainActor
+    func testChoosingWhichIsYouThatFailsAtTheLargestTextSize() {
+        choosingFails(contentSize: largest, name: "choose-failed-ax5")
+    }
+
+    /// The sheet stays up and says why, and any of them can be tapped again.
+    @MainActor
+    private func choosingFails(contentSize: String?, name: String) {
+        let app = open("familylinkfails", contentSize: contentSize)
+        let choose = app.buttons["Choose"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        reveal(choose, in: app)
+        choose.tap()
+        let (sam, alex) = (app.buttons["Sam"], app.buttons["Alex"])
+        XCTAssertTrue(sam.waitForExistence(timeout: 5))
+        _ = waitUntilStill(sam)
+        assertOnTheSheet(sam, in: app)
+        sam.tap()
+        let why = app.staticTexts[offline].firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 5), "It does not say why")
+        _ = waitUntilStill(why)
+        assertOnTheSheet(why, in: app)
+        add(screenshot(named: name))
+        for person in [sam, alex] {
+            assertOnTheSheet(person, in: app)
+            XCTAssertTrue(person.isEnabled, "\(person) can't be tapped again")
+        }
+
+        // Closed, the page still asks.
+        assertOnTheSheet(sheet(in: app).staticTexts["Which of these is you?"], in: app)
+        closeSheet(in: app)
+        XCTAssertTrue(choose.exists)
+        XCTAssertTrue(app.staticTexts["Which of these is you?"].exists)
+        XCTAssertFalse(app.staticTexts[four[0]].exists, "It says that they are Sam")
     }
 
     // MARK: From setup

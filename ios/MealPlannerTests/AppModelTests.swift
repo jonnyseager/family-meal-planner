@@ -1017,6 +1017,7 @@ struct AppModelTests {
 
     @Test(arguments: [
         "family", "familyme", "familytwo", "familystuck", "familynine", "familynew", "familyfails", "familylong",
+        "familycodefails", "familylinkfails",
     ])
     func whoTheOfflineFamiliesAreLinkedTo(scenario: String) async throws {
         let households = OfflineHouseholds(scenario: scenario)
@@ -1025,9 +1026,13 @@ struct AppModelTests {
         _ = try? await households.members()
         let people = try await households.members()
         #expect(household.memberCount == people.count)
-        #expect(household.myMemberID == (scenario == "family" ? nil : people[0].id))
+        #expect(household.myMemberID == (["family", "familylinkfails"].contains(scenario) ? nil : people[0].id))
         #expect(people[0].name == "Sam")
-        let hasTwo = ["familytwo", "familystuck"].contains(scenario)
+        let hasTwo = ["familytwo", "familystuck", "familycodefails"].contains(scenario)
+        // And the first read of the invite in `familycodefails` here.
+        if scenario == "familycodefails" {
+            await #expect(throws: ServiceError.offline) { try await households.currentInvite() }
+        }
         #expect(try await households.adultCount() == (hasTwo ? 2 : 1))
         #expect(try await households.currentInvite()?.code == (hasTwo ? "K7M2PQ" : nil))
     }
@@ -1110,6 +1115,16 @@ struct AppModelTests {
         let after = try #require(try await households.current())
         #expect(after.id == before.id)
         #expect(after.myMemberID == sam.id)
+    }
+
+    @Test func whereLinkingFailsOffline() async throws {
+        let households = OfflineHouseholds(scenario: "familylinkfails")
+        let before = try #require(try await households.current())
+        let sam = try #require(try await households.members().first)
+        for _ in 1...2 {
+            await #expect(throws: ServiceError.offline) { try await households.linkMe(to: sam.id) }
+        }
+        #expect(try await households.current() == before)
     }
 
     @Test func offlineSignOutEndsTheSession() async throws {

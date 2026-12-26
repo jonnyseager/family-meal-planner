@@ -46,7 +46,7 @@ The Claude artifact can't reach Supabase, so it stays on estimates.
 The native app's data lives in the same Supabase project (London region). The web concept above is untouched.
 
 - **Tables:** households, members, household_users, household_invites, ingredients, ingredient_overrides, recipes, hidden_recipes, product_picks, plans, list_state. Row-level security keeps each household to itself. The 60 built-in ingredients and 44 recipes are global rows.
-- **Database functions:** `my_household`, `create_household`, `create_invite` (6-character code, 7 days), `join_household`, `leave_household`. A household and all its data go when its last adult leaves.
+- **Database functions:** `my_household`, `create_household`, `finish_setup` (saves the family's answers, once), `current_invite` (the code that works now, if there is one), `create_invite` (6-character code, 7 days, stops the one before), `join_household`, `leave_household`. A household and all its data go when its last adult leaves.
 - **`plan` function:** `generate`, `set_slot`, `split`, `refresh_list`. The planner runs on the server and every saved plan is checked against allergies and diets first. Apps can only read plans. Each write carries a version, so two phones can't overwrite each other.
 - **`delete-account` function:** leaves the household, then deletes the account.
 - **Live sync:** `plans` and `list_state` are on realtime. Plans are marked stale when members, budget, shop, eating together, hidden or custom recipes, or price overrides change.

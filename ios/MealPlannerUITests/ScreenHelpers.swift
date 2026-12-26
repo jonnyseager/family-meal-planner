@@ -53,6 +53,21 @@ extension XCTestCase {
         return last
     }
 
+    /// Waits for the element to look the same twice running. One that fades never moves, so its frame can't tell.
+    @MainActor
+    func waitUntilDrawn(_ element: XCUIElement) {
+        func pixels() -> Data? { element.screenshot().image.cgImage?.dataProvider?.data as Data? }
+        var last = pixels()
+        XCTAssertNotNil(last, "\(element) has no picture")
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.5)
+            let now = pixels()
+            if now == last { return }
+            last = now
+        }
+        XCTFail("\(element) did not stop changing")
+    }
+
     @MainActor
     func screenshot(named name: String) -> XCTAttachment {
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
@@ -170,25 +185,26 @@ extension XCTestCase {
     }
 
     /// Scrolls until the whole element is on screen, and clear of the keyboard if one is up, which
-    /// stays up. By frames, for what is never hittable. `top` is how far down it has to be. The status bar
-    /// is up to 62 points tall, and a tap on that only scrolls the page.
+    /// stays up. By frames, for what is never hittable. `top` is how far down its middle has to be, which is
+    /// where a tap lands. The status bar is up to 62 points tall, and a tap on that only scrolls the page. The
+    /// edge of what is tapped may be under it.
     @MainActor
-    func bringOnScreen(_ element: XCUIElement, below top: CGFloat = 0, in app: XCUIApplication) {
+    func bringOnScreen(_ element: XCUIElement, middleBelow top: CGFloat = 0, in app: XCUIApplication) {
         let screen = app.frame
         let keyboard = app.keyboards.firstMatch
         let hadKeyboard = keyboard.exists
         if hadKeyboard { waitForKeyboard(in: app) }
         let bottom = (hadKeyboard ? keyboardTop(in: app) : nil) ?? screen.maxY
         var frame = element.frame
-        for _ in 0..<8 where !screen.contains(frame) || frame.minY < top || frame.maxY > bottom {
+        for _ in 0..<8 where !screen.contains(frame) || frame.midY < top || frame.maxY > bottom {
             // No further than it is off by: a drag of the usual length can take a tall element
             // from one edge right past the other, where little is left above a keyboard.
-            drag(app, up: frame.maxY > bottom,
-                 distance: max(frame.maxY > bottom ? frame.maxY - bottom : top - frame.minY, 40) + 20)
+            let by = frame.maxY > bottom ? frame.maxY - bottom : max(top - frame.midY, -frame.minY)
+            drag(app, up: frame.maxY > bottom, distance: max(by, 40) + 20)
             frame = waitUntilStill(element)
         }
         XCTAssertTrue(screen.contains(frame), "\(element) is not on screen")
-        XCTAssertGreaterThanOrEqual(frame.minY, top, "\(element) is too near the top")
+        XCTAssertGreaterThanOrEqual(frame.midY, top, "A tap on \(element) would land too near the top")
         XCTAssertLessThanOrEqual(frame.maxY, bottom, "\(element) is behind the keyboard")
         if hadKeyboard {
             let keys = keyboard.exists ? (try? keyboard.snapshot().frame) : nil
@@ -416,6 +432,12 @@ extension XCTestCase {
         try touch([(point, 0, 0.03), (edge, 0.035, 0.195), (point, 0.2, 0.23)])
     }
 
+    /// One touch, made as the first of `touchTwice` is.
+    @MainActor
+    func touchOnce(_ element: XCUIElement, at spot: CGVector) throws {
+        try touch([(element.coordinate(withNormalizedOffset: spot).screenPoint, 0, 0.03)])
+    }
+
     /// A finger that rests on `first` while another taps `second`, and lifts after it. Both come down at
     /// once: with one touch already down, XCTest also makes a later one as the first starts.
     /// - Parameter lift: How long after the tap, in seconds.
@@ -524,6 +546,8 @@ extension XCTestCase {
         keep("07-meals")
         goOn(to: "On school and work days, who's out at lunchtime?", in: app)
         choose(app.buttons["Leo"], in: app)
+        // His plate fades.
+        if pictures != nil { waitUntilDrawn(app.buttons["Leo"]) }
         keep("08-lunch")
         goOn(to: "How many snacks a day?", in: app)
         keep("09-snacks")

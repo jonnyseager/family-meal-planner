@@ -33,7 +33,9 @@ import notify
 /// the invite K7M2PQ and two adults, `familystuck` has those too, and making a new code, leaving and
 /// signing out all fail there as offline, `familynine` is the nine below with three allergies for Noah
 /// and all seven for Grandad, `familynew` has an allergy for Leo that this version doesn't know,
-/// `familyfails` can't read the people the first time, and `familylong` has Christopherson for Alex.
+/// `familyfails` can't read the people the first time, `familylong` has Christopherson for Alex, and
+/// `familycodefails` has the invite and two adults, but can't read the invite the first time. `familylinkfails`
+/// is as `family`, but saying who they are always fails as offline.
 ///
 /// Offline launches keep their own defaults, emptied at launch unless `-keepsAnswers` is given, so
 /// none reads or writes a real draft. `-setupDraft` saves one first: `four` is Sam (me), Alex, Leo
@@ -107,8 +109,8 @@ actor OfflineHouseholds: HouseholdServicing {
     private var hasReadInvite = false
     /// How many adults with an account are in the household.
     private var adults: Int
-    /// Whether the call that `nolist`, `reconnects`, `unread`, `setupfails`, `setupunread` and
-    /// `familyfails` fail once has been tried.
+    /// Whether the call that `nolist`, `reconnects`, `unread`, `setupfails`, `setupunread`, `familyfails` and
+    /// `familycodefails` fail once has been tried.
     private var hasFailed = false
     private var hasBeenRead = false
     private let hold: OfflineHold?
@@ -128,9 +130,10 @@ actor OfflineHouseholds: HouseholdServicing {
         switch scenario {
         case "setup", "setupfails", "setupunread", "setupexists", "setupstuck", "setupelsewhere":
             count = 0
-        case "crowd", "nolist", "longname", "family":
+        case "crowd", "nolist", "longname", "family", "familylinkfails":
             count = people.count
-        case "familyme", "familytwo", "familystuck", "familynine", "familynew", "familyfails", "familylong":
+        case "familyme", "familytwo", "familystuck", "familynine", "familynew", "familyfails", "familylong",
+             "familycodefails":
             count = people.count
             me = people.first?.id
         default:
@@ -138,8 +141,9 @@ actor OfflineHouseholds: HouseholdServicing {
         }
         household = count.map { HouseholdSummary(id: UUID(), name: "Our family", memberCount: $0, myMemberID: me) }
         // Whoever has just joined was let in by someone.
-        adults = ["familytwo", "familystuck", "crowd", "nolist", "longname"].contains(scenario) ? 2 : 1
-        invite = ["familytwo", "familystuck"].contains(scenario) ? Self.invite(code: "K7M2PQ") : nil
+        let hasInvite = ["familytwo", "familystuck", "familycodefails"].contains(scenario)
+        adults = hasInvite || ["crowd", "nolist", "longname"].contains(scenario) ? 2 : 1
+        invite = hasInvite ? Self.invite(code: "K7M2PQ") : nil
     }
 
     /// Who is in the household, or will be once it has been joined.
@@ -151,7 +155,7 @@ actor OfflineHouseholds: HouseholdServicing {
         case "longname":
             people = ["Christopher", "Sam"].map { DraftPerson(name: $0) }
         case "family", "familyme", "familytwo", "familystuck", "familynine", "familynew", "familyfails",
-             "familylong":
+             "familylong", "familycodefails", "familylinkfails":
             let draft = offlineDraft(scenario == "familynine" ? "nine" : "four")
             people = (draft?.people ?? []).map {
                 var person = $0
@@ -210,6 +214,7 @@ actor OfflineHouseholds: HouseholdServicing {
         // The first is when the sheet opens, and nothing can be done on it until that has answered.
         if hasReadInvite { try await hold?.wait() }
         hasReadInvite = true
+        try failFirst(for: "familycodefails")
         return invite
     }
     func makeInvite() async throws -> Invite {
@@ -256,7 +261,7 @@ actor OfflineHouseholds: HouseholdServicing {
     }
 
     func linkMe(to memberID: UUID) async throws {
-        if scenario == "crowd" { throw ServiceError.offline }
+        if ["crowd", "familylinkfails"].contains(scenario) { throw ServiceError.offline }
         household = summary(memberCount: people.count, myMemberID: memberID)
     }
     func leave() async throws {

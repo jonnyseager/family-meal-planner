@@ -334,10 +334,13 @@ final class SetupFlowViewTests {
         #expect(!takesTouches(window, fingerDown: afterTheFirst), "Only the first change was waited for")
 
         place.number = 3
-        let screen = window.rootViewController
+        let screen = try #require(window.rootViewController)
         window.rootViewController = UIViewController()
-        try await Task.sleep(for: .milliseconds(300))
+        try await eventually { !place.isShown }
+        #expect(screen.view.window == nil, "It has not gone")
         window.rootViewController = screen
+        try await eventually { place.isShown }
+        #expect(screen.view.window === window, "It has not come back")
         #expect(try await takesTouchesInTheEnd(window), "It never takes touches again")
     }
 
@@ -375,7 +378,11 @@ final class SetupFlowViewTests {
     }
 
     @Observable
-    final class Place { var number = 0 }
+    final class Place {
+        var number = 0
+        /// Whether SwiftUI has the screen up.
+        @ObservationIgnored var isShown = false
+    }
 
     private struct Guarded: View {
         let place: Place
@@ -383,6 +390,8 @@ final class SetupFlowViewTests {
         var body: some View {
             ScrollView { Color.red.frame(height: 2000) }
                 .modifier(DoubleTapGuard { [place] in [place.number] })
+                .onAppear { place.isShown = true }
+                .onDisappear { place.isShown = false }
         }
     }
 

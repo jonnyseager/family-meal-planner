@@ -3,6 +3,8 @@ import Foundation
 import Supabase
 @testable import MealPlanner
 
+// The time limit is there so that something that is never reported fails a test instead of hanging the run.
+@Suite(.timeLimit(.minutes(1)))
 struct AuthServiceTests {
     @Test func signedOutIsReportedAtTheStart() async {
         let auth = makeAuth(storage: MemoryAuthStorage()) { _ in throw URLError(.notConnectedToInternet) }
@@ -47,7 +49,7 @@ struct AuthServiceTests {
         #expect(await changes.next() == true)
         try await service.verifyEmailCode(email: "sam@example.com", code: "123456")
         try await service.signOut()
-        // Read as far as the sign-out, so that a missing report fails the test rather than hanging it.
+        // Read as far as the sign-out, so that a missing report fails the test at once.
         var reports: [Bool] = []
         while let signedIn = await changes.next() {
             reports.append(signedIn)

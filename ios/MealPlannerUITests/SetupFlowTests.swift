@@ -719,6 +719,26 @@ final class SetupFlowTests: XCTestCase {
         tick(in: app)
     }
 
+    /// The tests above would pass if only one of the two touches were ever felt. Both are, once a screen has
+    /// been up for a while: where one touch chooses a chip, two leave it as it was.
+    @MainActor
+    func testBothTouchesOfADoubleTapAreFeltOnceAPersonIsOpen() throws {
+        let app = open("four", appearance: .light)
+        app.buttons[nine[2]].tap()
+        XCTAssertTrue(app.buttons["Remove Leo"].waitForExistence(timeout: 5))
+        let (soy, middle) = (app.buttons["Soy allergy"], CGVector(dx: 0.5, dy: 0.5))
+        reveal(soy, in: app)
+        _ = waitUntilStill(soy)
+        XCTAssertFalse(soy.isSelected)
+        try touchOnce(soy, at: middle)
+        XCTAssertTrue(soy.wait(for: \.isSelected, toEqual: true, timeout: 5), "One touch was not felt")
+        _ = waitUntilStill(soy)
+
+        try touchTwice(soy, at: middle, in: app)
+        _ = waitUntilStill(soy)
+        XCTAssertTrue(soy.isSelected, "Only one of the two was felt")
+    }
+
     /// The finger that taps "Done" is not the only one there may be. One still resting on "Nuts" as Leo is
     /// closed must not take his allergy away as it lifts.
     @MainActor
@@ -803,7 +823,7 @@ final class SetupFlowTests: XCTestCase {
         waitForKeyboard(in: app)
         name.typeText("Sam")
         waitForValue("Sam", in: name)
-        bringOnScreen(back, below: 62, in: app)
+        bringOnScreen(back, middleBelow: 62, in: app)
         back.tap()
         assertAlert(backToStart, saying: isCleared, buttons: ["Clear and go back", "Keep going"], in: app)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "The keyboard is under the question")
