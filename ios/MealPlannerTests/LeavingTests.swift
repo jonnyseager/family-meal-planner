@@ -645,7 +645,8 @@ final class LeavingTests {
         #expect(leaving.step == nil)
         auth.send(true)
         await eventually { await households.heldCurrent == 2 }
-        await households.resolveCurrent(1, with: .success(summary(memberCount: 0)))
+        let theirs = summary(memberCount: 0)
+        await households.resolveCurrent(1, with: .success(theirs))
         await eventually { app.phase == .setup }
         let next = SetupModel(app: app)
         leaving.askToGoBack(from: next)
@@ -653,6 +654,11 @@ final class LeavingTests {
         await households.fail(.leave, with: ServiceError.offline)
         await households.release()
         await goBack.value
+        #expect(leaving.alert == .goBack)
+        // Their household is read again for it.
+        await eventually { await households.heldCurrent == 3 }
+        await households.resolveCurrent(2, with: .success(theirs))
+        await settle()
         #expect(leaving.alert == .goBack)
         #expect(!next.isLocked)
     }
@@ -890,7 +896,8 @@ final class LeavingTests {
 
     /// Signed out and in again, they are on their way out of the same household a second time. The code waits
     /// for that, and not for the first time to end.
-    @Test func theCodeWaitsForTheLeaveOfThisSession() async {
+    @Test(arguments: [false, true])
+    func theCodeWaitsForTheLeaveOfThisSession(firstFails: Bool) async {
         let (leaving, _, old) = await onTheWayOut(from: .tabs)
         auth.send(false)
         await eventually { app.phase == .signedOut }
@@ -905,10 +912,13 @@ final class LeavingTests {
         await eventually { await timesAsked(.leave) == 2 }
         app.handle(url: link)
 
+        if firstFails { await households.fail(.leave, with: ServiceError.offline) }
         await households.releaseFirst()
         await answerNextRead(.success(ours))
         await old.value
+        await settle()
         expectTheCodeWaits()
+        await households.fail(.leave, with: nil)
         await households.release()
         await new.value
         #expect(app.phase == .needsHousehold)
@@ -927,6 +937,81 @@ final class LeavingTests {
         expectTheyAreToldTheyAreIn()
         await households.stopHolding()
         await old.value
+    }
+
+    // MARK: A lost reply after a sign-out
+
+    /// The same adult is back, and has been read as still in it. The server did it all the same, and the reply
+    /// to that is lost. Nobody waits for the read that puts it right.
+    @Test(arguments: Place.allCases)
+    func theHouseholdIsReadAgainWhenTheReplyIsLostAfterASignOut(place: Place) async {
+        let (leaving, setup, leave) = await onTheWayOut(from: place, patience: .seconds(60))
+        let here = await households.household
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        auth.send(true)
+        await answerNextRead(.success(here))
+        await eventually { app.phase == (place == .tabs ? .ready : .setup) }
+
+        await households.fail(.leave, with: ServiceError.offline)
+        await households.release()
+        await leave.value
+        await answerNextRead(.success(nil))
+        await eventually { app.phase == .needsHousehold }
+        #expect(leaving.alert == nil)
+        #expect(setup?.leaveError == nil)
+        #expect(await timesAsked(.leave) == 1)
+    }
+
+    /// Someone else is signed in by now. Their household is read once more, and that is all.
+    @Test(arguments: Place.allCases)
+    func someoneElsesHouseholdIsOnlyReadAgain(place: Place) async {
+        let (leaving, _, leave) = await onTheWayOut(from: place)
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        let theirs = summary(memberCount: 0)
+        auth.send(true)
+        await answerNextRead(.success(theirs))
+        await eventually { app.phase == .setup }
+        let next = SetupModel(app: app)
+        next.draft.people[0].name = "Ana"
+        next.draft.people[0].allergies = [.egg]
+        let (draft, before) = (next.draft, await households.calls)
+
+        await households.fail(.leave, with: ServiceError.offline)
+        await households.release()
+        await leave.value
+        await answerNextRead(.success(theirs))
+        await settle()
+        #expect(await households.calls == before + [.current])
+        #expect(app.phase == .setup)
+        #expect(app.householdID == theirs.id)
+        #expect(SetupDraft.load(from: defaults) == draft)
+        #expect(next.draft == draft)
+        #expect(!next.isLocked)
+        #expect(app.pendingInviteCode == nil)
+        #expect(!app.showsAlreadyInHousehold)
+        #expect(leaving.alert == nil)
+    }
+
+    /// In no household yet, they have an invite of their own by now.
+    @Test func anInviteTheNextPersonHasOpenedIsKept() async {
+        let (_, _, leave) = await onTheWayOut(from: .tabs)
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        auth.send(true)
+        await answerNextRead(.success(nil))
+        await eventually { app.phase == .needsHousehold }
+        app.handle(url: link)
+        expectTheCodeWaits()
+
+        await households.fail(.leave, with: ServiceError.offline)
+        await households.release()
+        await leave.value
+        await answerNextRead(.success(nil))
+        await settle()
+        #expect(app.phase == .needsHousehold)
+        expectTheCodeWaits()
     }
 
     // MARK: Signing out from "Set up your household"

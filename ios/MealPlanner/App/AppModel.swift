@@ -187,7 +187,13 @@ final class AppModel {
         do {
             try await leaveHousehold()
         } catch {
-            if signOutCount == signOutsBefore { _ = await Task { await refresh() }.value(within: patience) }
+            if signOutCount == signOutsBefore {
+                _ = await Task { await refresh() }.value(within: patience)
+            } else {
+                // Whoever asked has gone, so nothing waits for this. But if the same adult is back, and it was
+                // done before the reply was lost, their household may have been read before they were out of it.
+                Task { await refresh() }
+            }
             throw error
         }
     }
@@ -228,7 +234,8 @@ final class AppModel {
         try await leaveHousehold(patience: patience)
     }
 
-    /// Only into the setup they are for. Whatever else has ended it has seen to them already.
+    /// Only into the setup they are for. The read that shows they are out clears them, but not if another
+    /// has just said that they are still in: then only this keeps them out of the next household.
     private func putAnswersBack(ifStillIn left: UUID) {
         if let answersInHand, phase == .setup, household?.id == left {
             SetupDraft.putBack(answersInHand, on: defaults)

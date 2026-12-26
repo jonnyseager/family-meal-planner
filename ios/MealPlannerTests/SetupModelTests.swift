@@ -1540,6 +1540,37 @@ final class SetupModelTests {
         #expect(app.setupNotice == nil)
     }
 
+    /// The household is read twice after a lost reply. The first answer is that they are still in it, and
+    /// before anything is made of that the second is that they are not.
+    @Test(arguments: [false, true])
+    func theAnswersAreNotPutBackForTheNextHousehold(isInAnother: Bool) async throws {
+        let model = await withAnswers()
+        let here = try #require(await households.household)
+        let leave = await beginLeaving(model)
+        await households.fail(.leave, with: ServiceError.offline)
+        await households.release()
+        await eventually { await households.heldCurrent == 2 }
+        let app = app
+        // Only a change is seen, so it has another name.
+        withObservationTracking { _ = app.householdID } onChange: {
+            Task { @MainActor in await app.refresh() }
+        }
+        let renamed = HouseholdSummary(id: here.id, name: "The Smiths", memberCount: 0, myMemberID: nil)
+        await households.resolveCurrent(1, with: .success(renamed))
+        await eventually { await households.heldCurrent == 3 }
+        #expect(app.householdID == here.id)
+        #expect(model.isLeaving, "It did not wait for the second")
+        #expect(saved == nil)
+
+        let next = isInAnother ? summary(memberCount: 0) : nil
+        await households.resolveCurrent(2, with: .success(next))
+        await leave.value
+        #expect(app.phase == (isInAnother ? .setup : .needsHousehold))
+        #expect(app.householdID == next?.id)
+        #expect(saved == nil, "One family's allergies are in another's setup")
+        #expect(app.setupNotice == nil)
+    }
+
     /// What was on the phone comes back as it was: nothing from a first screen that nobody has touched, and
     /// what an update can no longer read.
     @Test(arguments: [nil, Data("old".utf8)])
@@ -1644,6 +1675,12 @@ final class SetupModelTests {
         await households.fail(.leave, with: ServiceError.offline)
         await households.releaseFirst()
         await old.value
+        #expect(saved == nil)
+        #expect(next.isLeaving)
+        // The household is read again for it, and they are still in.
+        await eventually { await households.heldCurrent == 4 }
+        await households.resolveCurrent(3, with: .success(here))
+        await settle()
         #expect(saved == nil)
         #expect(next.isLeaving)
         await households.fail(.leave, with: nil)
@@ -1873,7 +1910,7 @@ final class SetupModelTests {
         await leave.value
     }
 
-    enum Moment: CaseIterable { case whileReading, whileLeaving, whileReadingAgain }
+    enum Moment: CaseIterable { case whileReading, whileLeaving, whileLeavingInVain, whileReadingAgain }
 
     /// Signed out in the middle of it, wherever it had got to. Nothing is sent for whoever signs in next, who
     /// may be the same person in the same household.
@@ -1902,7 +1939,8 @@ final class SetupModelTests {
         auth.send(true)
         let index = moment == .whileReadingAgain ? 2 : 1
         await eventually { await households.heldCurrent == index + 1 }
-        await households.resolveCurrent(index, with: .success(isSameHousehold ? here : summary(memberCount: 0)))
+        let theirs = isSameHousehold ? here : summary(memberCount: 0)
+        await households.resolveCurrent(index, with: .success(theirs))
         await eventually { app.phase == .setup }
         let sent = await timesAsked(.leave)
         let next = SetupModel(app: app)
@@ -1910,8 +1948,14 @@ final class SetupModelTests {
 
         // What was being waited for answers only now.
         await households.set(household: here)
+        if moment == .whileLeavingInVain {
+            await households.fail(.leave, with: ServiceError.offline)
+            // Theirs is read again after this one.
+            await households.set(household: theirs)
+        }
         await households.stopHolding()
         await leave.value
+        await settle()
         #expect(await timesAsked(.leave) == sent)
         #expect(model.leaveError == nil)
         #expect(!next.isLocked)
