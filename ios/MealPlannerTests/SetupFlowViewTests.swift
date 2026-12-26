@@ -101,11 +101,44 @@ final class SetupFlowViewTests {
         #expect(field.becomeFirstResponder())
 
         model.openPerson(model.draft.people[1].id)
+        // Until then it is still the field of the last one.
+        try await eventually { window.first(UITextField.self).map { $0 !== field } == true }
         try await layOut(window)
         let other = try #require(window.first(UITextField.self))
         #expect(other !== field)
         #expect(other.text == "Alex")
         #expect(!other.isFirstResponder)
+    }
+
+    /// They turn out to be in another household that is still to be set up, and never leave setup. What they
+    /// answer now is saved for that one. What had been kept is on its table.
+    @Test func setupStartsAgainInAnotherHousehold() async throws {
+        _ = try await model(for: nil)
+        let window = try host(RootView(app: app), size: CGSize(width: 400, height: 800))
+        defer { window.isHidden = true }
+        try await layOut(window)
+        #expect(window.first(UITextField.self) != nil)
+
+        try await goToAnotherHousehold(window)
+        let field = try #require(window.first(UITextField.self))
+        #expect(field.becomeFirstResponder())
+        field.insertText("Alex")
+        try await layOut(window)
+        #expect(SetupDraft.load(from: defaults)?.people.map(\.name) == ["Alex"], "It is not saved for this one")
+
+        try await goToAnotherHousehold(window)
+        #expect(window.first(UITextField.self) == nil, "They are still on the screen for the last one")
+        #expect(SetupDraft.load(from: defaults)?.people.map(\.name) == ["Alex"])
+    }
+
+    /// The one they were in went by itself, so nothing they have answered is cleared.
+    private func goToAnotherHousehold(_ window: UIWindow) async throws {
+        let before = app.householdID
+        await households.set(household: summary(memberCount: 0))
+        await app.refresh()
+        #expect(app.phase == .setup)
+        #expect(app.householdID != before)
+        try await layOut(window)
     }
 
     /// "Remove", chosen in the moment after they are closed and before their details have gone.
@@ -134,6 +167,7 @@ final class SetupFlowViewTests {
         let removeAlex = try #require(window.element(labelled: "Remove Alex"))
         model.closePerson()
         removeAlex.accessibilityActivate()
+        // Nothing happens, so there is nothing to wait for but time.
         try await Task.sleep(for: .seconds(1))
         #expect(window.rootViewController?.presentedViewController == nil, "It asked")
 
@@ -141,12 +175,14 @@ final class SetupFlowViewTests {
         model.openPerson(ids[2])
         try await layOut(window)
         try #require(window.element(labelled: "Remove Alex")).accessibilityActivate()
-        try await Task.sleep(for: .seconds(1))
-        let alert = try #require(window.rootViewController?.presentedViewController as? UIAlertController)
-        #expect(alert.title == "Remove Alex?")
+        func alert() -> UIAlertController? { window.rootViewController?.presentedViewController as? UIAlertController }
+        try await eventually { alert().map { !$0.isBeingPresented } == true }
+        let question = try #require(alert())
+        #expect(question.title == "Remove Alex?")
         model.closePerson()
-        try #require(alert.view.element(labelled: "Remove")).accessibilityActivate()
-        try await Task.sleep(for: .seconds(1))
+        try #require(question.view.element(labelled: "Remove")).accessibilityActivate()
+        // What the button does is done as the alert goes.
+        try await eventually { alert() == nil }
         #expect(model.draft.people.map(\.id) == ids)
     }
 
@@ -395,6 +431,15 @@ final class SetupFlowViewTests {
         for _ in 0..<500 where app.phase != .setup { try await Task.sleep(for: .milliseconds(10)) }
         try #require(app.phase == .setup)
         return SetupModel(app: app)
+    }
+
+    /// Waits for what the screen does in its own time. Bounded, so one that never does it fails the test.
+    private func eventually(_ condition: () -> Bool) async throws {
+        for _ in 0..<1000 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        Issue.record("Timed out")
     }
 
     private func layOut(_ window: UIWindow) async throws {

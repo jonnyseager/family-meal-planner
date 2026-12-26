@@ -706,16 +706,14 @@ struct AppModelTests {
         #expect(app.phase == .needsHousehold)
     }
 
-    /// Leaving to join a partner, they open the partner's link before the reply comes.
-    @Test(arguments: [false, true])
-    func leavingTakesBackThatTheyAreInAHousehold(aReadIsFirst: Bool) async throws {
-        await startSignedIn(summary(memberCount: 3), phase: .ready)
-        let leave = await beginLeaving()
+    /// No reply came, and they were told that they are in a household when they opened a link. They were out
+    /// of it all along.
+    @Test func beingOutTakesBackThatTheyAreInAHousehold() async {
+        await leaveWithNoReply()
         app.handle(url: link)
         #expect(app.showsAlreadyInHousehold)
-        if aReadIsFirst { await read(nil) }
-        await households.release()
-        try await leave.value
+        await households.set(household: nil)
+        await app.refresh()
         #expect(app.phase == .needsHousehold)
         #expect(!app.showsAlreadyInHousehold)
     }
@@ -1592,6 +1590,7 @@ actor FakeHouseholds: HouseholdServicing {
     private var failures: [(call: Call, error: any Error)] = []
     private var invite: Invite?
     private var adults = 1
+    private var whenLeaving: @Sendable () -> Void = {}
     private var holding = false
     private var heldActions: [CheckedContinuation<Void, Never>] = []
     private var currents: [CheckedContinuation<Result<HouseholdSummary?, any Error>, Never>?] = []
@@ -1611,6 +1610,8 @@ actor FakeHouseholds: HouseholdServicing {
     /// The code that works now.
     func set(invite: Invite?) { self.invite = invite }
     func set(adults: Int) { self.adults = adults }
+    /// Done as each leave arrives, before it is answered or held.
+    func onLeave(_ action: @escaping @Sendable () -> Void) { whenLeaving = action }
     /// Calls made from now on wait to be answered.
     func hold() { holding = true }
     /// Lets the held writes go. Reads stay held until each is answered.
@@ -1687,7 +1688,10 @@ actor FakeHouseholds: HouseholdServicing {
         return people
     }
     func linkMe(to memberID: UUID) async throws { try await record(.linkMe(memberID)) }
-    func leave() async throws { try await record(.leave) }
+    func leave() async throws {
+        whenLeaving()
+        try await record(.leave)
+    }
 
     /// Nothing is held for ever. A broken guard can leave a call that no test will answer, and a
     /// time limit alone does not end that: a held call does not hear that it has been cancelled.

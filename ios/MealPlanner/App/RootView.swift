@@ -51,22 +51,22 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.3), value: app.phase == .ready)
         .background(Palette.background)
         .environment(table)
+        // Only OK settles this one, or a notice. SwiftUI also closes an alert for reasons of its own.
         .alert("You're already in a household.", isPresented: Binding(
             get: { alert == .alreadyInHousehold },
-            set: {
-                guard !$0, alert == .alreadyInHousehold else { return }
+            // Closed, by OK or not. If it has not been settled it goes up again.
+            set: { if !$0, alert == .alreadyInHousehold { takeAlertDown() } }
+        )) {
+            Button("OK", role: .cancel) {
                 takeAlertDown()
                 app.showsAlreadyInHousehold = false
             }
-        )) {
-            Button("OK", role: .cancel) {}
         }
-        // Only OK settles a notice. SwiftUI also closes an alert for reasons of its own.
         .alert(
             shownNotice?.title ?? "",
             isPresented: Binding(
                 get: { shownNotice != nil },
-                // Closed, by OK or not. If the notice is still owed it goes up again.
+                // As above, if the notice is still owed.
                 set: { if !$0, shownNotice != nil { takeAlertDown() } }
             ),
             presenting: shownNotice
@@ -128,7 +128,7 @@ struct RootView: View {
                 CreateOrJoinView(app: app, leaving: leaving)
             case .setup:
                 SetupFlowView(app: app, leaving: leaving)
-                    // In another household they start afresh. The answers for the last one are not for it.
+                    // A new model for each household. If a draft was kept, it is loaded into it.
                     .id(app.householdID)
             case .pickMe:
                 WhichIsYouView(app: app)

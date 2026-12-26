@@ -54,6 +54,11 @@ final class AppModel {
     /// The household they have chosen to leave, answers and all, for as long as they may be out of it without
     /// this phone having heard. The reply can come long after they are out, or never.
     private var goingFrom: UUID?
+    /// The household they are on their way out of, from when they said yes until it is known how that ended. An
+    /// invite link opened meanwhile waits to see whether they are still in it.
+    private var wayOut: UUID?
+    /// The answers to setup, as they were on the phone, while a leave is out.
+    private var answersInHand: Data?
 
     init(auth: AuthServicing, households: HouseholdServicing, defaults: UserDefaults = .standard) {
         self.auth = auth
@@ -162,6 +167,8 @@ final class AppModel {
     ///
     /// One at a time: a second call while one is waiting sends nothing. It joins the first, so it
     /// returns or throws as that one does.
+    ///
+    /// This only sends it. A screen calls the one below, which looks after an invite link too.
     func leaveHousehold() async throws {
         if let leaving { return try await leaving.value }
         let (left, signOutsBefore) = (household?.id, signOutCount)
@@ -171,14 +178,37 @@ final class AppModel {
         try await task.value
     }
 
+    /// Leaves, and when that fails reads the household again before it throws, unless that takes longer than
+    /// `patience`. So by then whether they are still in it is as good an answer as there is.
+    func leaveHousehold(patience: Duration) async throws {
+        let (left, signOutsBefore) = (household?.id, signOutCount)
+        wayOut = left
+        defer { endWayOut(of: left, signOutsBefore: signOutsBefore) }
+        do {
+            try await leaveHousehold()
+        } catch {
+            if signOutCount == signOutsBefore { _ = await Task { await refresh() }.value(within: patience) }
+            throw error
+        }
+    }
+
+    /// Now a link that has waited is used, or is no use. Not after a sign-out, which has dropped it: one that
+    /// is waiting now is the next session's.
+    private func endWayOut(of left: UUID?, signOutsBefore: Int) {
+        guard signOutCount == signOutsBefore, wayOut == left else { return }
+        wayOut = nil
+        dropUnneededCode()
+    }
+
     /// Back to the start, for someone who may have begun setting a household up by mistake. It is read again
     /// first. Another adult may have set it up since, and then leaving could delete their family: so nothing is
     /// sent, and the app goes on to it. Nor is anything sent if it can't be read, or that takes longer than
-    /// `patience`. It fails as `leaveHousehold` does, but by then the household has been read again if it can
-    /// be, so whether they are still in setup is as good an answer as there is.
+    /// `patience`. It fails as `leaveHousehold` does.
     func leaveSetup(patience: Duration) async throws {
         guard phase == .setup, let left = household?.id else { return }
         let (signOutsBefore, goingBefore) = (signOutCount, goingFrom)
+        wayOut = left
+        defer { endWayOut(of: left, signOutsBefore: signOutsBefore) }
         // They have said that the answers can go. So they do if this read shows that they are out already.
         goingFrom = left
         let isRead = await Task { await refresh() }.value(within: patience)
@@ -189,12 +219,21 @@ final class AppModel {
         guard isRead == true else {
             throw isRead == nil ? ServiceError.offline : loadFailure ?? .unexpected("not read")
         }
-        do {
-            try await leaveHousehold()
-        } catch {
-            if signOutCount == signOutsBefore { _ = await Task { await refresh() }.value(within: patience) }
-            throw error
+        // Off the phone before it is sent, so that an app closed while it is out can't bring one family's
+        // allergies into the next household. If it fails they go back, for as long as the app lives to hear of
+        // that: closed before then, it has lost answers that they agreed to clear. With a leave out already
+        // this sends nothing, and they stay.
+        if leaving == nil { answersInHand = SetupDraft.takeOff(defaults) }
+        defer { if signOutCount == signOutsBefore { putAnswersBack(ifStillIn: left) } }
+        try await leaveHousehold(patience: patience)
+    }
+
+    /// Only into the setup they are for. Whatever else has ended it has seen to them already.
+    private func putAnswersBack(ifStillIn left: UUID) {
+        if let answersInHand, phase == .setup, household?.id == left {
+            SetupDraft.putBack(answersInHand, on: defaults)
         }
+        answersInHand = nil
     }
 
     private func leave(_ left: UUID?, signOutsBefore: Int) async throws {
@@ -218,6 +257,7 @@ final class AppModel {
     /// They are out of the household they chose to leave: in none, or in another by now.
     private func goneFrom(for next: HouseholdSummary?) {
         goingFrom = nil
+        wayOut = nil
         // Before the phase changes, or answers that they chose to clear would be said to have been dropped.
         clearSetup()
         if next == nil { showsAlreadyInHousehold = false }
@@ -253,6 +293,7 @@ final class AppModel {
             signOutCount += 1
             leaving = nil
             goingFrom = nil
+            wayOut = nil
             household = nil
             isLoaded = false
             loadFailure = nil
@@ -264,7 +305,7 @@ final class AppModel {
             // Only this once: the next one may happen by itself.
             isSigningOutByChoice = false
             clearSetup()
-        } else if SetupDraft.isSaved(in: defaults) || setupNotice == .alreadySetUp {
+        } else if hasUnsentAnswers || setupNotice == .alreadySetUp {
             // A family already set up is still news to someone who had not tapped OK.
             dropDraft(owing: .signedOut)
         }
@@ -279,12 +320,16 @@ final class AppModel {
             ? .loading
             : appPhase(signedIn: signedIn, household: household, joined: joinedThisSession)
         // Setup is over, and not by this draft being sent. It holds allergy data.
-        if phase == .pickMe || phase == .ready, SetupDraft.isSaved(in: defaults) { dropDraft(owing: .alreadySetUp) }
+        if phase == .pickMe || phase == .ready, hasUnsentAnswers { dropDraft(owing: .alreadySetUp) }
         dropUnneededCode()
     }
 
+    /// On the phone, or off it for as long as a leave is out.
+    private var hasUnsentAnswers: Bool { answersInHand != nil || SetupDraft.isSaved(in: defaults) }
+
     /// The answers go, and nothing is owed for them.
     private func clearSetup() {
+        answersInHand = nil
         SetupDraft.clear(from: defaults)
         setupNotice = nil
     }
@@ -293,12 +338,15 @@ final class AppModel {
     /// first, so that closing the app in between cannot lose it.
     private func dropDraft(owing notice: SetupNotice) {
         setupNotice = notice
+        answersInHand = nil
         SetupDraft.clear(from: defaults)
     }
 
-    /// A code waiting for someone who turns out to be in a household is said to be no use, once.
+    /// A code waiting for someone who turns out to be in a household is said to be no use, once. Not while
+    /// they are on their way out of it.
     private func dropUnneededCode() {
         guard pendingInviteCode != nil, [.setup, .pickMe, .ready].contains(phase) else { return }
+        guard wayOut == nil || wayOut != household?.id else { return }
         pendingInviteCode = nil
         showsAlreadyInHousehold = true
     }

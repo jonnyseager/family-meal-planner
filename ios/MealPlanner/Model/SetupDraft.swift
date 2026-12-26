@@ -89,4 +89,16 @@ extension SetupDraft {
     static func clear(from defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: storageKey)
     }
+
+    /// Clears what is stored and returns it as it was, readable or not. Nil when there was nothing.
+    static func takeOff(_ defaults: UserDefaults) -> Data? {
+        let stored = defaults.data(forKey: storageKey)
+        clear(from: defaults)
+        return stored
+    }
+
+    /// Stores what `takeOff` returned.
+    static func putBack(_ stored: Data, on defaults: UserDefaults) {
+        defaults.set(stored, forKey: storageKey)
+    }
 }

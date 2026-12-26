@@ -450,9 +450,9 @@ final class LeavingTests {
     // MARK: Going back from setup
 
     /// On the first screen of setup, part way through, with Sam's nut allergy given.
-    private func inSetup() async -> (LeavingModel, SetupModel) {
+    private func inSetup(patience: Duration = .milliseconds(500)) async -> (LeavingModel, SetupModel) {
         let leaving = await leaving(in: summary(memberCount: 0), at: .setup)
-        let setup = SetupModel(app: app, patience: .milliseconds(500))
+        let setup = SetupModel(app: app, patience: patience)
         setup.draft.people[0].name = "Sam"
         setup.draft.people[0].allergies = [.nuts]
         return (leaving, setup)
@@ -566,6 +566,71 @@ final class LeavingTests {
         #expect(leaving.alert == .goBackFailed(offline))
     }
 
+    enum WayOn: CaseIterable { case nextAndBack, done, openingSomeone }
+
+    /// A link was opened with the question up, say, and as that alert went they carried on. The question does
+    /// not come up over another screen, nor when they are back on this one.
+    @Test(arguments: WayOn.allCases)
+    func theQuestionIsGoneOnceTheyHaveMovedOn(by way: WayOn) async {
+        let (leaving, setup) = await inSetup()
+        if way != .done { setup.closePerson() }
+        leaving.askToGoBack(from: setup)
+        #expect(leaving.alert == .goBack)
+        switch way {
+        case .nextAndBack:
+            setup.next()
+            #expect(leaving.alert == nil)
+            setup.back()
+        case .done:
+            setup.closePerson()
+        case .openingSomeone:
+            setup.openPerson(setup.draft.people[0].id)
+            #expect(leaving.alert == nil)
+            setup.closePerson()
+        }
+        #expect(setup.canLeave)
+        #expect(leaving.alert == nil)
+        await leaving.goBack()
+        #expect(await timesAsked(.leave) == 0)
+
+        // It can be asked again, and an answer that changes meanwhile leaves it up.
+        leaving.askToGoBack(from: setup)
+        setup.draft.people[0].allergies = [.nuts, .egg]
+        #expect(leaving.alert == .goBack)
+    }
+
+    /// Nor is it up while there is no way back, though they are where they were.
+    @Test func theQuestionIsGoneWhileThereIsNoWayBack() async {
+        let (leaving, setup) = await inSetup()
+        leaving.askToGoBack(from: setup)
+        await households.hold()
+        let leave = Task { await setup.leaveSetup() }
+        await eventually { setup.isLeaving }
+        #expect(!setup.canLeave)
+        #expect(leaving.alert == nil)
+        await answerNextRead(.failure(ServiceError.offline))
+        await leave.value
+    }
+
+    /// It failed once. They ask again and move on before they say yes, so nothing is sent.
+    @Test func noOldReasonIsGivenForATryThatSentNothing() async {
+        let (leaving, setup) = await inSetup()
+        await households.fail(.leave, with: ServiceError.offline)
+        leaving.askToGoBack(from: setup)
+        await leaving.goBack()
+        #expect(leaving.alert == .goBackFailed(offline))
+        leaving.dismiss()
+
+        leaving.askToGoBack(from: setup)
+        setup.closePerson()
+        setup.next()
+        await leaving.goBack()
+        #expect(leaving.alert == nil)
+        await setup.leaveSetup()
+        #expect(setup.leaveError == nil)
+        #expect(await timesAsked(.leave) == 1)
+    }
+
     /// The session ends while it is on its way, and the next person is setting up too.
     @Test func theNextPersonInSetupHearsNothingOfIt() async {
         let (leaving, setup) = await inSetup()
@@ -590,6 +655,278 @@ final class LeavingTests {
         await goBack.value
         #expect(leaving.alert == .goBack)
         #expect(!next.isLocked)
+    }
+
+    // MARK: An invite link on the way out
+
+    enum Place: CaseIterable { case tabs, setup }
+
+    private let link = URL(string: "mealplanner://join/k7m2pq")!
+
+    /// Has asked to leave from there and said yes. Everything is held, and the server has been asked. The
+    /// setup is only to be kept: nothing else holds it here.
+    private func onTheWayOut(
+        from place: Place, patience: Duration = .seconds(5)
+    ) async -> (LeavingModel, SetupModel?, Task<Void, Never>) {
+        if place == .tabs {
+            let leaving = await leaving(patience: patience)
+            await leaving.askToLeave()
+            await households.hold()
+            let leave = Task { await leaving.leave() }
+            await eventually { await timesAsked(.leave) == 1 }
+            return (leaving, nil, leave)
+        }
+        let (leaving, setup) = await inSetup(patience: patience)
+        leaving.askToGoBack(from: setup)
+        await households.hold()
+        let leave = Task { await leaving.goBack() }
+        await answerNextRead(.success(households.household))
+        await eventually { await timesAsked(.leave) == 1 }
+        return (leaving, setup, leave)
+    }
+
+    /// How many reads have been answered while everything is held.
+    private var answered = 0
+
+    /// Waits for the household to be read, and answers.
+    private func answerNextRead(_ answer: Result<HouseholdSummary?, any Error>) async {
+        let index = answered
+        answered += 1
+        await eventually { await households.heldCurrent > index }
+        await households.resolveCurrent(index, with: answer)
+    }
+
+    /// The code is kept, and nothing is said about it yet.
+    private func expectTheCodeWaits(_ here: SourceLocation = #_sourceLocation) {
+        #expect(app.pendingInviteCode == "K7M2PQ", sourceLocation: here)
+        #expect(!app.showsAlreadyInHousehold, sourceLocation: here)
+    }
+
+    /// The code has gone, and they have been told why.
+    private func expectTheyAreToldTheyAreIn(_ here: SourceLocation = #_sourceLocation) {
+        #expect(app.pendingInviteCode == nil, sourceLocation: here)
+        #expect(app.showsAlreadyInHousehold, sourceLocation: here)
+    }
+
+    /// Leaving to join a partner, they open the partner's link before the reply comes. It is used as it would
+    /// be if they had opened it at "Set up your household".
+    @Test(arguments: Place.allCases, [false, true])
+    func aLinkIsUsedOnceTheyAreOut(place: Place, replyIsLost: Bool) async {
+        let (leaving, _, leave) = await onTheWayOut(from: place)
+        app.handle(url: link)
+        expectTheCodeWaits()
+        if replyIsLost { await households.fail(.leave, with: ServiceError.offline) }
+        await households.release()
+        if replyIsLost {
+            await eventually { await households.heldCurrent > answered }
+            expectTheCodeWaits()
+            await answerNextRead(.success(nil))
+        }
+        await leave.value
+        #expect(app.phase == .needsHousehold)
+        #expect(leaving.alert == nil)
+        expectTheCodeWaits()
+
+        let start = CreateOrJoinModel(app: app, leaving: leaving)
+        start.takePendingCode()
+        #expect(start.isJoining)
+        #expect(start.code == "K7M2PQ")
+        #expect(app.pendingInviteCode == nil)
+    }
+
+    /// A read shows that they are out before the reply comes.
+    @Test(arguments: Place.allCases)
+    func aLinkIsUsedAsSoonAsTheyAreSeenToBeOut(place: Place) async {
+        let (_, _, leave) = await onTheWayOut(from: place)
+        app.handle(url: link)
+        let app = app
+        let read = Task { await app.refresh() }
+        await answerNextRead(.success(nil))
+        _ = await read.value
+        #expect(app.phase == .needsHousehold)
+        expectTheCodeWaits()
+        await households.release()
+        await leave.value
+        expectTheCodeWaits()
+    }
+
+    /// Whether they are still in is known only once it has been read again. Why it failed is said after that
+    /// they are in one.
+    @Test(arguments: Place.allCases)
+    func aLinkIsNoUseIfTheyAreStillIn(place: Place) async {
+        let (leaving, setup, leave) = await onTheWayOut(from: place)
+        app.handle(url: link)
+        await households.fail(.leave, with: ServiceError.offline)
+        await households.release()
+        await eventually { await households.heldCurrent > answered }
+        await settle()
+        expectTheCodeWaits()
+        await answerNextRead(.success(households.household))
+        await leave.value
+        expectTheyAreToldTheyAreIn()
+        #expect(leaving.alert == (place == .tabs ? .leaveFailed(offline) : .goBackFailed(offline)))
+        #expect(setup?.isLocked != true)
+
+        // The next one is no use at once.
+        app.showsAlreadyInHousehold = false
+        app.handle(url: link)
+        expectTheyAreToldTheyAreIn()
+    }
+
+    /// Nor does the code wait for ever. If it turns out later that they were out, that they are in is taken
+    /// back.
+    @Test(arguments: Place.allCases)
+    func aLinkDoesNotWaitForEver(place: Place) async {
+        let (_, setup, leave) = await onTheWayOut(from: place, patience: .milliseconds(300))
+        app.handle(url: link)
+        await households.fail(.leave, with: ServiceError.offline)
+        await households.release()
+        await leave.value
+        expectTheyAreToldTheyAreIn()
+        await answerNextRead(.success(nil))
+        await eventually { app.phase == .needsHousehold }
+        #expect(!app.showsAlreadyInHousehold)
+        #expect(app.pendingInviteCode == nil)
+        #expect(setup?.isLocked != true)
+    }
+
+    /// They are out of that one, and in another by now.
+    @Test(arguments: Place.allCases, [0, 3])
+    func aLinkIsNoUseInTheNextHousehold(place: Place, memberCount: Int) async {
+        let (_, _, leave) = await onTheWayOut(from: place)
+        app.handle(url: link)
+        let app = app
+        let read = Task { await app.refresh() }
+        await answerNextRead(.success(summary(memberCount: memberCount)))
+        _ = await read.value
+        expectTheyAreToldTheyAreIn()
+        await households.release()
+        await leave.value
+        #expect(app.phase == (memberCount == 0 ? .setup : .ready))
+        #expect(app.pendingInviteCode == nil)
+    }
+
+    /// Before they go back to the start the household is read, and nothing has been sent. A link waits for that
+    /// too, and another adult has set the family up.
+    @Test func aLinkIsNoUseWhenTheyDoNotGoBackAfterAll() async {
+        let (leaving, setup) = await inSetup()
+        leaving.askToGoBack(from: setup)
+        let here = await households.household
+        await households.hold()
+        let goBack = Task { await leaving.goBack() }
+        await eventually { await households.heldCurrent == 1 }
+        app.handle(url: link)
+        expectTheCodeWaits()
+        await answerNextRead(.success(here.map {
+            HouseholdSummary(id: $0.id, name: $0.name, memberCount: 2, myMemberID: nil)
+        }))
+        await goBack.value
+        #expect(app.phase == .ready)
+        expectTheyAreToldTheyAreIn()
+        #expect(app.setupNotice == .alreadySetUp)
+        #expect(await timesAsked(.leave) == 0)
+    }
+
+    /// Opened under the question, before they have said yes, it is no use, as ever.
+    @Test(arguments: Place.allCases)
+    func aLinkUnderTheQuestionIsNotKept(place: Place) async {
+        let leaving: LeavingModel
+        var setup: SetupModel?
+        if place == .tabs {
+            leaving = await self.leaving()
+            await leaving.askToLeave()
+        } else {
+            let (model, inHand) = await inSetup()
+            (leaving, setup) = (model, inHand)
+            leaving.askToGoBack(from: inHand)
+        }
+        app.handle(url: link)
+        expectTheyAreToldTheyAreIn()
+        #expect(leaving.alert != nil)
+        #expect(setup?.isLocked != true)
+    }
+
+    /// Nobody but the person who opened the link gets the code. Nor does the old leave touch the next one's.
+    @Test(arguments: Place.allCases, [false, true])
+    func theCodeGoesWithASignOut(place: Place, fails: Bool) async {
+        let (_, setup, leave) = await onTheWayOut(from: place)
+        app.handle(url: link)
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        #expect(app.pendingInviteCode == nil)
+        #expect(!app.showsAlreadyInHousehold)
+
+        auth.send(true)
+        await answerNextRead(.success(nil))
+        await eventually { app.phase == .needsHousehold }
+        #expect(app.pendingInviteCode == nil)
+        app.handle(url: URL(string: "mealplanner://join/w4xr8t")!)
+        if fails { await households.fail(.leave, with: ServiceError.offline) }
+        await households.set(household: nil)
+        await households.stopHolding()
+        await leave.value
+        #expect(app.phase == .needsHousehold)
+        #expect(app.pendingInviteCode == "W4XR8T")
+        #expect(!app.showsAlreadyInHousehold)
+        #expect(setup?.leaveError == nil)
+    }
+
+    /// Seen to be out of it, and then back in with a new code, all before the reply comes. They are not on
+    /// their way out any more.
+    @Test func theCodeDoesNotWaitOnceTheyAreBackIn() async {
+        let (_, _, leave) = await onTheWayOut(from: .tabs)
+        let app = app
+        for answer in [nil, ours] {
+            let read = Task { await app.refresh() }
+            await answerNextRead(.success(answer))
+            _ = await read.value
+        }
+        #expect(app.phase == .ready)
+        app.handle(url: link)
+        expectTheyAreToldTheyAreIn()
+        await households.release()
+        await leave.value
+    }
+
+    /// Signed out and in again, they are on their way out of the same household a second time. The code waits
+    /// for that, and not for the first time to end.
+    @Test func theCodeWaitsForTheLeaveOfThisSession() async {
+        let (leaving, _, old) = await onTheWayOut(from: .tabs)
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        auth.send(true)
+        await answerNextRead(.success(ours))
+        await eventually { app.phase == .ready }
+        let ask = Task { await leaving.askToLeave() }
+        await eventually { await timesAsked(.adultCount) == 2 }
+        await households.releaseLast()
+        await ask.value
+        let new = Task { await leaving.leave() }
+        await eventually { await timesAsked(.leave) == 2 }
+        app.handle(url: link)
+
+        await households.releaseFirst()
+        await answerNextRead(.success(ours))
+        await old.value
+        expectTheCodeWaits()
+        await households.release()
+        await new.value
+        #expect(app.phase == .needsHousehold)
+        expectTheCodeWaits()
+    }
+
+    /// Or they are not on their way out of it any more, whatever becomes of the first time.
+    @Test func theCodeDoesNotWaitForTheLeaveOfTheLastSession() async {
+        let (_, _, old) = await onTheWayOut(from: .tabs)
+        auth.send(false)
+        await eventually { app.phase == .signedOut }
+        auth.send(true)
+        await answerNextRead(.success(ours))
+        await eventually { app.phase == .ready }
+        app.handle(url: link)
+        expectTheyAreToldTheyAreIn()
+        await households.stopHolding()
+        await old.value
     }
 
     // MARK: Signing out from "Set up your household"
@@ -762,6 +1099,46 @@ final class LeavingTests {
         await eventually { await alert(in: window)?.title == "Go back to the start?" }
         #expect(!setup.isLocked)
         #expect(await timesAsked(.leave) == 0)
+    }
+
+    /// The question about going back is up, a link has opened, and that they are in a household is up instead.
+    private func toldOverTheQuestion() async throws -> (UIWindow, SetupModel, UIAlertController) {
+        let (leaving, setup) = await inSetup()
+        let window = try host(RootView(app: app, leaving: leaving))
+        leaving.askToGoBack(from: setup)
+        await eventually { await alert(in: window)?.title == "Go back to the start?" }
+        app.handle(url: link)
+        await eventually { await alert(in: window)?.title == "You're already in a household." }
+        let told = try #require(await alert(in: window))
+        await eventually { !told.isBeingPresented }
+        return (window, setup, told)
+    }
+
+    /// SwiftUI closes an alert for reasons of its own too, and then nobody may have read it.
+    @Test func thatTheyAreInAHouseholdIsPutUpAgainIfItIsClosedWithoutOK() async throws {
+        let (window, _, told) = try await toldOverTheQuestion()
+        defer { window.isHidden = true }
+        told.dismiss(animated: false)
+        await eventually { await alert(in: window).map { $0 !== told } == true }
+        #expect(await alert(in: window)?.title == "You're already in a household.")
+        #expect(app.showsAlreadyInHousehold)
+    }
+
+    /// Then the question under it is back, and that they are in a household is not said again.
+    @Test func thatTheyAreInAHouseholdIsSettledByOK() async throws {
+        let wasOn = try setAccessibility(on: true)
+        defer { _ = try? setAccessibility(on: wasOn) }
+        let (window, setup, told) = try await toldOverTheQuestion()
+        defer { window.isHidden = true }
+        #expect(told.actions.map(\.title) == ["OK"])
+        try #require(told.view.element(labelled: "OK")).accessibilityActivate()
+        await eventually { await alert(in: window)?.title == "Go back to the start?" }
+        #expect(!app.showsAlreadyInHousehold)
+        // Longer than there is between two alerts. Nothing happens, so there is only time to wait for.
+        try await Task.sleep(for: .seconds(2))
+        #expect(await alert(in: window)?.title == "Go back to the start?")
+        #expect(!app.showsAlreadyInHousehold)
+        #expect(!setup.isLocked)
     }
 
     /// It opens while they are on their way instead, and then it fails.

@@ -1011,6 +1011,25 @@ final class SetupFlowTests: XCTestCase {
         assertAtTheStart(app)
     }
 
+    /// Or once they have said yes. A household to join may be what they are going back for.
+    @MainActor
+    func testAnInviteLinkOnTheWayBackToTheStart() {
+        let app = open("four", appearance: .light, arguments: ["-holdCalls"])
+        askToGoBack(in: app)
+        answer("Clear and go back", in: app)
+        let going = app.buttons["Going back"]
+        XCTAssertTrue(going.waitForExistence(timeout: 5))
+        XCUIDevice.shared.system.open(URL(string: "mealplanner://join/K7M2PQ")!)
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 3), "It did not wait")
+        XCTAssertTrue(going.exists)
+
+        releaseCall()
+        let code = app.textFields["Invite code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10), "The link was lost")
+        XCTAssertEqual(code.value as? String, "K7M2PQ")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "Something was said")
+    }
+
     // MARK: A pointer
 
     /// A trackpad or a mouse, which only an iPad has. A click is a touch to the guard above, and a scroll

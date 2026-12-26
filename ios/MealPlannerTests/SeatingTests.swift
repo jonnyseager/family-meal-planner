@@ -106,9 +106,7 @@ struct FamilyTableTests {
             for count in counts {
                 // Every place as tall as it gets, or with nothing under the name.
                 for person in [DraftPerson(name: "Mum and Dad", allergies: [.nuts]), DraftPerson(name: "Jo")] {
-                    let laid = try lay(
-                        Array(repeating: person, count: count), in: window, typeSize: typeSize, on: step
-                    )
+                    let laid = try lay(copies(of: person, count), in: window, typeSize: typeSize, on: step)
                     let frames = laid.frames
                     let which = "of \(count) on \(step)"
                     try #require(frames.count == count + (step == .family ? 2 : 1))
@@ -261,7 +259,7 @@ struct FamilyTableTests {
         var checked = 0
         for (window, count) in Self.windows.map({ ($0, 4) }) + [(CGSize(width: 402, height: 874), 7)] {
             for typeSize in [DynamicTypeSize.small, .large, .xLarge, .xxxLarge] {
-                let people = [DraftPerson(name: name)] + Array(repeating: DraftPerson(name: "Jo"), count: count - 1)
+                let people = [DraftPerson(name: name)] + copies(of: DraftPerson(name: "Jo"), count - 1)
                 let laid = try lay(people, in: window, typeSize: typeSize)
                 guard laid.hasRoom else { continue }
                 checked += 1
@@ -283,7 +281,7 @@ struct FamilyTableTests {
         (CGSize(width: 1024, height: 768), "Christopherson", 84),
     ])
     func aLongNameHasSmallerPlatesBeforeAList(window: CGSize, name: String, plate: CGFloat) throws {
-        let family = [DraftPerson(name: name)] + Array(repeating: DraftPerson(name: "Jo"), count: 3)
+        let family = [DraftPerson(name: name)] + copies(of: DraftPerson(name: "Jo"), 3)
         let room = room(window)
         let words = try widestWords(of: family, typeSize: .large)
         #expect(room.placeSize(for: 4, on: .family, widestWords: words)?.plate == plate)
@@ -350,6 +348,15 @@ struct FamilyTableTests {
     }
 
     private final class Frames { var all: [Int: CGRect] = [:] }
+
+    /// People who are alike but for their ids, which SwiftUI tells them apart by.
+    private func copies(of person: DraftPerson, _ count: Int) -> [DraftPerson] {
+        (0..<count).map { _ in
+            var copy = person
+            copy.id = UUID()
+            return copy
+        }
+    }
 
     /// As if a word were this wide in any lettering.
     private static func words(_ width: CGFloat) -> [SetupPlace.Lettering: CGFloat] {

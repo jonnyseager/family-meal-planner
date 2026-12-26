@@ -27,9 +27,16 @@ final class SetupModel {
             store(new)
         }
     }
-    private(set) var step = SetupStep.family
+    private(set) var step = SetupStep.family {
+        didSet { if step != oldValue { moves += 1 } }
+    }
     /// Whose details are open on the family step.
-    private(set) var openPersonID: DraftPerson.ID?
+    private(set) var openPersonID: DraftPerson.ID? {
+        didSet { if openPersonID != oldValue { moves += 1 } }
+    }
+    /// Goes up whenever they go on, go back, or open or close someone. So a question asked before can tell that
+    /// they have moved on, even if they are back where it was asked.
+    private(set) var moves = 0
     /// No draft was saved, and Done has not been tapped yet.
     private(set) var isStarting: Bool
     /// "I've checked everyone's allergies". It can only be ticked on the screen that shows them.
@@ -251,8 +258,9 @@ final class SetupModel {
     /// Takes them out of the household and clears the answers. It goes by whether they are still in setup and
     /// not by what came back, as the reply can be lost. If they are, nothing has been cleared.
     func leaveSetup() async {
-        guard canLeave, isStillToDo else { return }
+        // Before anything else, or a try that sends nothing would leave the last one's reason.
         leaveError = nil
+        guard canLeave, isStillToDo else { return }
         isLeaving = true
         defer { isLeaving = false }
         // A leave that was already out can end well, and have been about the household before this one.

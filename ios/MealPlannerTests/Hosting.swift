@@ -22,6 +22,9 @@ extension UIView {
 
 /// SwiftUI makes what VoiceOver would find only while something might ask for it, as a UI test does. Returns
 /// how it was, to put it back when done.
+///
+/// These two calls are private, so an iOS to come may not have them. Then the tests that use this stop here,
+/// at a `#require`. Do the same in a UI test instead, as one has this on by itself, and take this out.
 @MainActor @discardableResult
 func setAccessibility(on isOn: Bool) throws -> Bool {
     let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_LAZY))
